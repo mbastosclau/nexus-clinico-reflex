@@ -284,7 +284,12 @@ class ClinicoState(rx.State):
             }
 
             # Chama a API da Anthropic apenas após garantir que o banco está funcional
-            self.laudo_texto = analisador.processar_exames_clinicos(self.texto_exames_acumulado, paciente_dados, self.modulo_analise)
+            # Substitua esta linha em state.py:
+            self.laudo_texto = await analisador.processar_exames_clinicos(
+                self.texto_exames_acumulado,
+                paciente_dados,
+                self.modulo_analise,
+            )
             
             # Grava no histórico final
             try:
