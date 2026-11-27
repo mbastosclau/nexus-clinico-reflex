@@ -238,12 +238,9 @@ class ClinicoState(rx.State):
         if not self._access_token:
             raise PermissionError("Sessão expirada ou não autenticada.")
 
-        options = ClientOptions(
-            headers={"Authorization": f"Bearer {self._access_token}"},
-            auto_refresh_token=False,
-            persist_session=False,
-        )
-        return create_client(SUPABASE_URL, SUPABASE_KEY, options=options)
+        client = create_client(SUPABASE_URL, SUPABASE_KEY)
+        client.postgrest.auth(self._access_token)
+        return client
 
     def _get_admin_client(self) -> Client:
         """Cliente privilegiado restrito exclusivamente à rota /admin e pesquisa."""
@@ -252,11 +249,7 @@ class ClinicoState(rx.State):
         if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
             raise RuntimeError("Chave administrativa do servidor não configurada.")
 
-        options = ClientOptions(
-            auto_refresh_token=False,
-            persist_session=False,
-        )
-        return create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, options=options)
+        return create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
     async def _registrar_log_acesso(self, acao: str, detalhes: str = "") -> None:
         """Registra evento de auditoria LGPD sem expor dados sensíveis de pacientes."""
