@@ -72,8 +72,53 @@ def _sanitizar_texto_latin1(texto: str) -> str:
     return texto.encode("latin-1", "replace").decode("latin-1")
 
 
+def _calcular_larguras_colunas(num_cols: int, largura_total: float = 186.0) -> list[float]:
+    """Define larguras proporcionais para evitar colunas esmagadas em tabelas clínicas."""
+    proporcoes: dict[int, list[float]] = {
+        3: [0.22, 0.36, 0.42],
+        4: [0.08, 0.27, 0.46, 0.19],
+        5: [0.11, 0.21, 0.15, 0.17, 0.36],
+        6: [0.10, 0.18, 0.12, 0.15, 0.11, 0.34],
+    }
+    if num_cols in proporcoes:
+        return [largura_total * p for p in proporcoes[num_cols]]
+    return [largura_total / num_cols] * num_cols
+
+
+def _contar_linhas_celula(pdf: PDFExecutivo, texto: str, largura_util_celula: float) -> int:
+    """Calcula com precisão quantas linhas o multi_cell ocupará com base na largura real da fonte."""
+    if not texto:
+        return 1
+    largura_segura = max(largura_util_celula - 0.5, 4.0)
+    total_linhas = 0
+
+    for paragrafo in texto.split("\n"):
+        palavras = paragrafo.split(" ")
+        if not palavras:
+            total_linhas += 1
+            continue
+        linha_atual = ""
+        linhas_par = 1
+        for palavra in palavras:
+            candidato = f"{linha_atual} {palavra}".strip() if linha_atual else palavra
+            if pdf.get_string_width(candidato) <= largura_segura:
+                linha_atual = candidato
+            else:
+                if linha_atual:
+                    linhas_par += 1
+                largura_palavra = pdf.get_string_width(palavra)
+                if largura_palavra > largura_segura:
+                    linhas_par += int(largura_palavra / largura_segura)
+                    linha_atual = ""
+                else:
+                    linha_atual = palavra
+        total_linhas += linhas_par
+
+    return max(1, total_linhas)
+
+
 def _renderizar_tabela_markdown(pdf: PDFExecutivo, linhas_tabela: list[str]) -> None:
-    """Converte linhas de tabela Markdown (| a | b |) em tabela alinhada no FPDF."""
+    """Converte linhas de tabela Markdown (| a | b |) em tabela alinhada sem corte de células."""
     linhas_validas: list[list[str]] = []
     for linha in linhas_tabela:
         conteudo = linha.strip().strip("|")
@@ -87,8 +132,9 @@ def _renderizar_tabela_markdown(pdf: PDFExecutivo, linhas_tabela: list[str]) -> 
         return
 
     num_cols = max(len(r) for r in linhas_validas)
-    largura_util = 186.0
-    largura_col = largura_util / num_cols
+    larguras = _calcular_larguras_colunas(num_cols, 186.0)
+    altura_texto = 4.3
+    padding_v = 1.4
 
     pdf.ln(2)
     for idx_row, row in enumerate(linhas_validas):
@@ -106,27 +152,30 @@ def _renderizar_tabela_markdown(pdf: PDFExecutivo, linhas_tabela: list[str]) -> 
             pdf.set_text_color(30, 41, 59)
 
         max_linhas_celula = 1
-        for cel in row:
-            chars_por_linha = max(int(largura_col / 1.9), 8)
-            qtd = max(1, (len(cel) + chars_por_linha - 1) // chars_por_linha)
+        for idx_col, cel in enumerate(row):
+            qtd = _contar_linhas_celula(pdf, cel, larguras[idx_col] - 3.0)
             if qtd > max_linhas_celula:
                 max_linhas_celula = qtd
-        altura_linha = max_linhas_celula * 4.5 + 2
 
-        if pdf.get_y() + altura_linha > 272:
+        altura_linha = max_linhas_celula * altura_texto + (padding_v * 2)
+
+        if pdf.get_y() + altura_linha > 274:
             pdf.add_page()
 
         y_inicio = pdf.get_y()
-        x_inicio = pdf.get_x()
+        x_cursor = pdf.l_margin
         pdf.set_draw_color(203, 213, 225)
 
+        pdf.set_auto_page_break(auto=False)
         for idx_col, cel in enumerate(row):
-            x_col = x_inicio + idx_col * largura_col
-            pdf.rect(x_col, y_inicio, largura_col, altura_linha, style="DF")
-            pdf.set_xy(x_col + 1.5, y_inicio + 1)
-            pdf.multi_cell(largura_col - 3, 4.3, txt=cel, border=0, align="L")
+            w_col = larguras[idx_col]
+            pdf.rect(x_cursor, y_inicio, w_col, altura_linha, style="DF")
+            pdf.set_xy(x_cursor + 1.5, y_inicio + padding_v)
+            pdf.multi_cell(w_col - 3.0, altura_texto, txt=cel, border=0, align="L")
+            x_cursor += w_col
+        pdf.set_auto_page_break(auto=True, margin=16)
 
-        pdf.set_xy(x_inicio, y_inicio + altura_linha)
+        pdf.set_xy(pdf.l_margin, y_inicio + altura_linha)
     pdf.ln(3)
 
 

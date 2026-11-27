@@ -69,7 +69,7 @@ def _compactar_texto_exame(texto_bruto: str) -> str:
 
 
 def _montar_system_prompt(modulo_analise: str, literatura_base: str) -> str:
-    """Constrói diretriz clínica executiva com amparo em diretrizes médicas e conclusão garantida."""
+    """Constrói diretriz clínica executiva, econômica em tokens de saída e com conclusão garantida."""
     base_conhecimento = (
         f"\n\n### BASE LITERÁRIA E TABELA TACO ###\n{literatura_base[:4000]}"
         if literatura_base.strip()
@@ -81,26 +81,24 @@ def _montar_system_prompt(modulo_analise: str, literatura_base: str) -> str:
         "Você é um Especialista Sênior em Biomedicina Clínica, Patologia Clínica, "
         "Endocrinologia, Metabolismo e Fisiologia do Exercício.\n"
         f"Diretriz ativa: **{modulo_analise}** | Data da análise: **{data_hoje}**.\n\n"
-        "REGRAS OBRIGATÓRIAS DE OBJETIVIDADE E AMPARO CIENTÍFICO (CONCLUA 100% DO TEXTO):\n"
-        "1. **Foco exclusivo em desvios e riscos:** NÃO liste exames normais ([OK]) nem crie tabelas "
-        "longas por sistemas (elas já ficam na aba Gráficos & Histórico Longitudinal). Mostre apenas o que "
-        "está alterado, limítrofe ou em tendência de piora.\n"
+        "REGRAS OBRIGATÓRIAS DE OBJETIVIDADE, ECONOMIA E AMPARO CIENTÍFICO (CONCLUA 100% DO TEXTO):\n"
+        "1. **Foco exclusivo em desvios e riscos:** NÃO liste exames normais ([OK]) nem explique "
+        "conceitos básicos de medicina. Mostre apenas o que está alterado, limítrofe ou em tendência de piora.\n"
         "2. **Cronologia Real:** Identifique a Data de Coleta de cada PDF anexado e calcule com precisão os "
         f"dias decorridos entre as coletas e até hoje ({data_hoje}).\n"
-        "3. **Amparo em Diretrizes Clínicas:** Fundamente cada análise e conduta nas diretrizes médicas e "
-        "científicas pertinentes (ex: Diretriz Brasileira de Dislipidemias - SBC, SBEM, Endocrine Society, "
-        "Diretriz Brasileira de Menopausa - SOBRAC/FEBRASGO, SBMEE, Tabela TACO) e liste-as formalmente.\n"
-        "4. **Estrutura Obrigatória em 4 Seções Enxutas (reserve espaço suficiente para concluir a Seção 4):**\n"
-        "   - **1. CRONOLOGIA & PONTOS DE ATENÇÃO PRIORITÁRIOS:** Tabela única contendo APENAS os analitos "
-        "alterados, limítrofes ou com piora evolutiva (Prioridade | Analito/Queixa | Coleta Anterior | "
-        "Coleta Recente | Impacto Clínico).\n"
-        "   - **2. CORRELAÇÃO FISIOPATOLÓGICA DOS DESVIOS:** Explicação objetiva conectando os desvios às "
-        "queixas, hormônios, suplementos e treino.\n"
-        "   - **3. CONDUTA SUGERIDA, ESTRATÉGIA NUTRICIONAL (TACO) E SUPLEMENTAÇÃO:** Ajustes práticos e "
-        "individualizados com amparo nas diretrizes.\n"
-        "   - **4. EXAMES COMPLEMENTARES (MÁX. 6 PRIORITÁRIOS), DIRETRIZES CONSULTADAS & RESSALVA LEGAL:** "
-        "Tabela curta com os 5 a 6 exames mais relevantes, lista das diretrizes científicas consultadas para "
-        "amparo técnico e o parágrafo integral da Ressalva Legal de apoio à decisão clínica.\n"
+        "3. **Economia e Concisão Clínica:** Use frases curtas, diretas e sem redundância. "
+        "Evite parágrafos longos; prefira tópicos objetivos.\n"
+        "4. **Estrutura Obrigatória em 4 Seções Enxutas (SEMPRE conclua até o fim da Seção 4):**\n"
+        "   - **SEÇÃO 1 - CRONOLOGIA & PONTOS DE ATENÇÃO PRIORITÁRIOS:** Tabela única contendo APENAS "
+        "analitos alterados, limítrofes ou com piora evolutiva "
+        "(Prioridade | Analito / Queixa | Coleta Anterior | Coleta Recente | Ref. | Impacto Clínico).\n"
+        "   - **SEÇÃO 2 - CORRELAÇÃO FISIOPATOLÓGICA DOS DESVIOS:** Tópicos diretos conectando os desvios "
+        "às queixas, hormônios, suplementos e perfil do paciente.\n"
+        "   - **SEÇÃO 3 - CONDUTA SUGERIDA, ESTRATÉGIA NUTRICIONAL (TACO) E SUPLEMENTAÇÃO:** Conduta clínica "
+        "prática, tabela curta de suporte nutricional TACO (máx. 5 nutrientes) e tabela curta de suplementação.\n"
+        "   - **SEÇÃO 4 - EXAMES COMPLEMENTARES, DIRETRIZES CONSULTADAS & RESSALVA LEGAL:** "
+        "Tabela com no máximo 6 exames prioritários, lista concisa das 4 a 5 diretrizes científicas mais "
+        "relevantes (1 linha por diretriz) e o parágrafo integral da Ressalva Legal de apoio à decisão clínica.\n"
         "5. Não use emojis Unicode; utilize rótulos textuais ([ALTO], [MEDIO], [ATENCAO])."
         f"{base_conhecimento}"
     )
@@ -137,38 +135,93 @@ def _montar_user_prompt(texto_exames: str, paciente_dados: dict[str, Any]) -> st
         f"{bloco_historico}\n"
         f"### EXAMES ANEXADOS ###\n"
         f"{exames_compactados[:26000]}\n\n"
-        "Gere o Dossiê Executivo focado exclusivamente nos desvios, riscos e condutas (Seções 1 a 4), "
-        "citando as diretrizes consultadas e concluindo integralmente a Ressalva Legal."
+        "Gere o Dossiê Executivo objetivo focado exclusivamente nos desvios, riscos e condutas "
+        "(Seções 1 a 4), concluindo integralmente a Ressalva Legal."
     )
 
 
+def _recortar_ate_ultima_frase_completa(texto: str) -> str:
+    """Recua até o último fim de linha ou frase íntegra caso o corte ocorra no meio de uma palavra."""
+    texto = texto.rstrip()
+    if not texto or texto.endswith((".", "!", "?", "|")):
+        return texto
+
+    pos_quebra = texto.rfind("\n")
+    pos_ponto = max(texto.rfind(". "), texto.rfind(".\n"))
+    corte = max(pos_quebra, pos_ponto + 1 if pos_ponto != -1 else -1)
+
+    if corte > len(texto) * 0.5:
+        return texto[:corte].rstrip()
+    return texto
+
+
 def _chamar_anthropic_sincrono(system_prompt: str, user_prompt: str) -> str:
-    """Executa chamada única síncrona à API da Anthropic com margem segura para conclusão."""
+    """Executa chamada à API da Anthropic com Prompt Caching e continuação automática se atingir max_tokens."""
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     if not api_key:
         return "Erro: Variável ANTHROPIC_API_KEY não configurada no ambiente."
 
-    client = Anthropic(api_key=api_key, timeout=150.0)
+    client = Anthropic(api_key=api_key, timeout=180.0)
     modelos = _obter_modelos_candidatos()
     ultimo_erro: Exception | None = None
 
+    system_com_cache = [
+        {
+            "type": "text",
+            "text": system_prompt,
+            "cache_control": {"type": "ephemeral"},
+        }
+    ]
+
     for modelo in modelos:
         try:
-            resposta = client.messages.create(
-                model=modelo,
-                max_tokens=5400,
-                system=system_prompt,
-                messages=[{"role": "user", "content": user_prompt}],
-            )
-            blocos_texto = [
-                bloco.text
-                for bloco in resposta.content
-                if getattr(bloco, "type", "") == "text" and getattr(bloco, "text", "")
-            ]
-            texto_final = "\n".join(blocos_texto).strip()
-            if texto_final:
-                return texto_final
+            mensagens: list[dict[str, str]] = [{"role": "user", "content": user_prompt}]
+            texto_acumulado = ""
+
+            for _ in range(3):
+                resposta = client.messages.create(
+                    model=modelo,
+                    max_tokens=8192,
+                    system=system_com_cache,
+                    messages=mensagens,
+                )
+
+                blocos_texto = [
+                    bloco.text
+                    for bloco in resposta.content
+                    if getattr(bloco, "type", "") == "text" and getattr(bloco, "text", "")
+                ]
+                trecho = "\n".join(blocos_texto).strip()
+
+                if trecho:
+                    texto_acumulado = (
+                        f"{texto_acumulado}\n{trecho}".strip()
+                        if texto_acumulado
+                        else trecho
+                    )
+
+                stop_reason = getattr(resposta, "stop_reason", "")
+                if stop_reason != "max_tokens":
+                    break
+
+                texto_acumulado = _recortar_ate_ultima_frase_completa(texto_acumulado)
+                mensagens = [
+                    {"role": "user", "content": user_prompt},
+                    {"role": "assistant", "content": texto_acumulado},
+                    {
+                        "role": "user",
+                        "content": (
+                            "O dossiê acima foi interrompido por limite de tokens. "
+                            "Continue EXATAMENTE do ponto onde parou, sem repetir nada e sem "
+                            "comentários introdutórios, concluindo integralmente até o final da Ressalva Legal."
+                        ),
+                    },
+                ]
+
+            if texto_acumulado:
+                return texto_acumulado
             return "Erro: A API retornou uma resposta vazia."
+
         except Exception as err:
             ultimo_erro = err
             msg_erro = str(err).lower()
