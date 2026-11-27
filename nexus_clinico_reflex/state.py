@@ -435,7 +435,6 @@ class ClinicoState(rx.State):
             self.tabela_comparativa_evolucao = []
             return
 
-        # Ordena cronologicamente (do mais antigo para o mais recente)
         registros_asc = list(reversed(registros_desc))
         serie_grafico: list[dict[str, Any]] = []
         historico_por_marcador: dict[str, list[tuple[str, float]]] = {}
@@ -457,7 +456,6 @@ class ClinicoState(rx.State):
 
         self.dados_grafico_evolucao = serie_grafico
 
-        # Calcula tabela comparativa (Primeira Avaliação vs. Última Avaliação)
         comparativo: list[dict[str, str]] = []
         for chave, pontos in historico_por_marcador.items():
             if len(pontos) < 1:
@@ -952,166 +950,166 @@ class ClinicoState(rx.State):
             await self._registrar_log_acesso("EXPORTAR_CSV_TCC", "Exportação de dataset científico")
             data_hoje = datetime.now().strftime("%Y-%m-%d")
             return rx.download(data=csv_bytes, filename=f"NexusClinico_Dataset_Pesquisa_{data_hoje}.csv")
-        except Exception:
-            return rx.toast.error("Erro ao gerar arquivo CSV de pesquisa.")
+        except Exception as err:
+            return rx.toast.error(f"Erro ao gerar CSV: {type(err).__name__} - {str(err)[:120]}")
 
     async def carregar_dados_admin(self):
-    if not self.esta_autenticado or not self.is_admin:
-        yield rx.toast.error("Acesso não autorizado ao painel administrativo.")
-        yield rx.redirect("/")
-        return
+        if not self.esta_autenticado or not self.is_admin:
+            yield rx.toast.error("Acesso não autorizado ao painel administrativo.")
+            yield rx.redirect("/")
+            return
 
-    self.admin_carregando = True
-    yield
-
-    try:
-        admin_db = self._get_admin_client()
-        erros_parciais: list[str] = []
-
-        # 1. Profissionais (Auth Admin API)
-        lista_users = []
-        try:
-            users_resp = await asyncio.to_thread(lambda: admin_db.auth.admin.list_users())
-            lista_users = (
-                users_resp
-                if isinstance(users_resp, list)
-                else getattr(users_resp, "users", []) or []
-            )
-        except Exception as e_users:
-            erros_parciais.append(f"Auth: {e_users}")
-
-        # 2. Pacientes globais
-        pacs_data = []
-        try:
-            pacs_res = await asyncio.to_thread(
-                lambda: admin_db.table("pacientes").select("id, user_id, nome").order("nome").execute()
-            )
-            pacs_data = pacs_res.data or []
-        except Exception as e_pacs:
-            erros_parciais.append(f"Pacientes: {e_pacs}")
-
-        # 3. Prontuários globais
-        pronts_data = []
-        try:
-            pronts_res = await asyncio.to_thread(
-                lambda: admin_db.table("prontuarios")
-                .select("id, profissional_id, paciente_id, data_atendimento, modulo, laudo_texto")
-                .order("data_atendimento", desc=True)
-                .limit(500)
-                .execute()
-            )
-            pronts_data = pronts_res.data or []
-        except Exception as e_pronts:
-            erros_parciais.append(f"Prontuarios: {e_pronts}")
-
-        # 4. Logs LGPD
-        logs_data = []
-        try:
-            logs_res = await asyncio.to_thread(
-                lambda: admin_db.table("logs_acesso")
-                .select("id, email, acao, detalhes, criado_em")
-                .order("criado_em", desc=True)
-                .limit(150)
-                .execute()
-            )
-            logs_data = logs_res.data or []
-        except Exception as e_logs:
-            erros_parciais.append(f"Logs: {e_logs}")
-
-        mapa_pacientes = {str(p["id"]): str(p.get("nome", "N/A")) for p in pacs_data}
-        mapa_emails: dict[str, str] = {}
-
-        profissionais_formatados: list[dict[str, str]] = []
-        for u in lista_users:
-            uid = str(getattr(u, "id", ""))
-            u_email = str(getattr(u, "email", ""))
-            u_meta = getattr(u, "user_metadata", {}) or {}
-            u_nome = str(u_meta.get("nome", u_email.split("@")[0]))
-            u_criado = str(getattr(u, "created_at", ""))[:10]
-            u_ultimo = str(getattr(u, "last_sign_in_at", "Nunca"))[:16].replace("T", " ")
-
-            mapa_emails[uid] = u_email
-            qtd_pacs = sum(1 for p in pacs_data if str(p.get("user_id")) == uid)
-            qtd_laudos = sum(
-                1
-                for pr in pronts_data
-                if str(pr.get("profissional_id")) == uid
-                and pr.get("modulo") != "Atualização de Perfil"
-            )
-
-            profissionais_formatados.append(
-                {
-                    "id": uid,
-                    "nome": u_nome,
-                    "email": u_email,
-                    "criado_em": u_criado,
-                    "ultimo_acesso": u_ultimo,
-                    "total_pacientes": str(qtd_pacs),
-                    "total_laudos": str(qtd_laudos),
-                }
-            )
-
-        pacientes_todos_formatados: list[dict[str, str]] = []
-        for p in pacs_data:
-            pid = str(p.get("id", ""))
-            uid = str(p.get("user_id", ""))
-            qtd_consultas = sum(
-                1
-                for pr in pronts_data
-                if str(pr.get("paciente_id")) == pid
-                and pr.get("modulo") != "Atualização de Perfil"
-            )
-            pacientes_todos_formatados.append(
-                {
-                    "id": pid,
-                    "nome": str(p.get("nome", "Sem Nome")),
-                    "profissional": mapa_emails.get(uid, uid[:8] if uid else "Sem vínculo"),
-                    "total_laudos": str(qtd_consultas),
-                }
-            )
-
-        laudos_formatados: list[dict[str, str]] = []
-        for pr in pronts_data:
-            if pr.get("modulo") == "Atualização de Perfil":
-                continue
-            prof_id = str(pr.get("profissional_id", ""))
-            pac_id = str(pr.get("paciente_id", ""))
-            laudos_formatados.append(
-                {
-                    "id": str(pr.get("id", "")),
-                    "data": str(pr.get("data_atendimento", ""))[:16].replace("T", " "),
-                    "profissional": mapa_emails.get(prof_id, prof_id[:8] if prof_id else "N/A"),
-                    "paciente": mapa_pacientes.get(pac_id, "Paciente Removido"),
-                    "modulo": str(pr.get("modulo", "Análise Clínica")),
-                    "laudo": str(pr.get("laudo_texto", "")),
-                }
-            )
-
-        logs_formatados: list[dict[str, str]] = [
-            {
-                "data": str(lg.get("criado_em", ""))[:19].replace("T", " "),
-                "email": str(lg.get("email", "")),
-                "acao": str(lg.get("acao", "")),
-                "detalhes": str(lg.get("detalhes", "")),
-            }
-            for lg in logs_data
-        ]
-
-        self.admin_profissionais = profissionais_formatados
-        self.admin_pacientes_todos = pacientes_todos_formatados
-        self.admin_laudos = laudos_formatados
-        self.admin_logs = logs_formatados
-        self.admin_total_profissionais = len(profissionais_formatados)
-        self.admin_total_pacientes = len(pacs_data)
-        self.admin_total_laudos = len(laudos_formatados)
-
-        if erros_parciais:
-            yield rx.toast.warning("Aviso parcial: " + " | ".join(erros_parciais)[:180])
-        else:
-            await self._registrar_log_acesso("ACESSO_ADMIN", "Consulta ao painel administrativo")
-
-    except Exception as err:
-        yield rx.toast.error(f"Erro crítico no admin: {type(err).__name__} - {str(err)[:140]}")
-    finally:
-        self.admin_carregando = False
+        self.admin_carregando = True
         yield
+
+        try:
+            admin_db = self._get_admin_client()
+            erros_parciais: list[str] = []
+
+            # 1. Profissionais (Auth Admin API)
+            lista_users = []
+            try:
+                users_resp = await asyncio.to_thread(lambda: admin_db.auth.admin.list_users())
+                lista_users = (
+                    users_resp
+                    if isinstance(users_resp, list)
+                    else getattr(users_resp, "users", []) or []
+                )
+            except Exception as e_users:
+                erros_parciais.append(f"Auth: {e_users}")
+
+            # 2. Pacientes globais
+            pacs_data = []
+            try:
+                pacs_res = await asyncio.to_thread(
+                    lambda: admin_db.table("pacientes").select("id, user_id, nome").order("nome").execute()
+                )
+                pacs_data = pacs_res.data or []
+            except Exception as e_pacs:
+                erros_parciais.append(f"Pacientes: {e_pacs}")
+
+            # 3. Prontuários globais
+            pronts_data = []
+            try:
+                pronts_res = await asyncio.to_thread(
+                    lambda: admin_db.table("prontuarios")
+                    .select("id, profissional_id, paciente_id, data_atendimento, modulo, laudo_texto")
+                    .order("data_atendimento", desc=True)
+                    .limit(500)
+                    .execute()
+                )
+                pronts_data = pronts_res.data or []
+            except Exception as e_pronts:
+                erros_parciais.append(f"Prontuarios: {e_pronts}")
+
+            # 4. Logs LGPD
+            logs_data = []
+            try:
+                logs_res = await asyncio.to_thread(
+                    lambda: admin_db.table("logs_acesso")
+                    .select("id, email, acao, detalhes, criado_em")
+                    .order("criado_em", desc=True)
+                    .limit(150)
+                    .execute()
+                )
+                logs_data = logs_res.data or []
+            except Exception as e_logs:
+                erros_parciais.append(f"Logs: {e_logs}")
+
+            mapa_pacientes = {str(p["id"]): str(p.get("nome", "N/A")) for p in pacs_data}
+            mapa_emails: dict[str, str] = {}
+
+            profissionais_formatados: list[dict[str, str]] = []
+            for u in lista_users:
+                uid = str(getattr(u, "id", ""))
+                u_email = str(getattr(u, "email", ""))
+                u_meta = getattr(u, "user_metadata", {}) or {}
+                u_nome = str(u_meta.get("nome", u_email.split("@")[0]))
+                u_criado = str(getattr(u, "created_at", ""))[:10]
+                u_ultimo = str(getattr(u, "last_sign_in_at", "Nunca"))[:16].replace("T", " ")
+
+                mapa_emails[uid] = u_email
+                qtd_pacs = sum(1 for p in pacs_data if str(p.get("user_id")) == uid)
+                qtd_laudos = sum(
+                    1
+                    for pr in pronts_data
+                    if str(pr.get("profissional_id")) == uid
+                    and pr.get("modulo") != "Atualização de Perfil"
+                )
+
+                profissionais_formatados.append(
+                    {
+                        "id": uid,
+                        "nome": u_nome,
+                        "email": u_email,
+                        "criado_em": u_criado,
+                        "ultimo_acesso": u_ultimo,
+                        "total_pacientes": str(qtd_pacs),
+                        "total_laudos": str(qtd_laudos),
+                    }
+                )
+
+            pacientes_todos_formatados: list[dict[str, str]] = []
+            for p in pacs_data:
+                pid = str(p.get("id", ""))
+                uid = str(p.get("user_id", ""))
+                qtd_consultas = sum(
+                    1
+                    for pr in pronts_data
+                    if str(pr.get("paciente_id")) == pid
+                    and pr.get("modulo") != "Atualização de Perfil"
+                )
+                pacientes_todos_formatados.append(
+                    {
+                        "id": pid,
+                        "nome": str(p.get("nome", "Sem Nome")),
+                        "profissional": mapa_emails.get(uid, uid[:8] if uid else "Sem vínculo"),
+                        "total_laudos": str(qtd_consultas),
+                    }
+                )
+
+            laudos_formatados: list[dict[str, str]] = []
+            for pr in pronts_data:
+                if pr.get("modulo") == "Atualização de Perfil":
+                    continue
+                prof_id = str(pr.get("profissional_id", ""))
+                pac_id = str(pr.get("paciente_id", ""))
+                laudos_formatados.append(
+                    {
+                        "id": str(pr.get("id", "")),
+                        "data": str(pr.get("data_atendimento", ""))[:16].replace("T", " "),
+                        "profissional": mapa_emails.get(prof_id, prof_id[:8] if prof_id else "N/A"),
+                        "paciente": mapa_pacientes.get(pac_id, "Paciente Removido"),
+                        "modulo": str(pr.get("modulo", "Análise Clínica")),
+                        "laudo": str(pr.get("laudo_texto", "")),
+                    }
+                )
+
+            logs_formatados: list[dict[str, str]] = [
+                {
+                    "data": str(lg.get("criado_em", ""))[:19].replace("T", " "),
+                    "email": str(lg.get("email", "")),
+                    "acao": str(lg.get("acao", "")),
+                    "detalhes": str(lg.get("detalhes", "")),
+                }
+                for lg in logs_data
+            ]
+
+            self.admin_profissionais = profissionais_formatados
+            self.admin_pacientes_todos = pacientes_todos_formatados
+            self.admin_laudos = laudos_formatados
+            self.admin_logs = logs_formatados
+            self.admin_total_profissionais = len(profissionais_formatados)
+            self.admin_total_pacientes = len(pacs_data)
+            self.admin_total_laudos = len(laudos_formatados)
+
+            if erros_parciais:
+                yield rx.toast.warning("Aviso parcial: " + " | ".join(erros_parciais)[:180])
+            else:
+                await self._registrar_log_acesso("ACESSO_ADMIN", "Consulta ao painel administrativo")
+
+        except Exception as err:
+            yield rx.toast.error(f"Erro crítico no admin: {type(err).__name__} - {str(err)[:140]}")
+        finally:
+            self.admin_carregando = False
+            yield
