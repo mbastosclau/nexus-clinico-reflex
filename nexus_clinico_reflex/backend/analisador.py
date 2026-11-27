@@ -69,9 +69,9 @@ def _compactar_texto_exame(texto_bruto: str) -> str:
 
 
 def _montar_system_prompt(modulo_analise: str, literatura_base: str) -> str:
-    """Constrói diretriz clínica executiva focada apenas em desvios, riscos e conduta."""
+    """Constrói diretriz clínica executiva com amparo em diretrizes médicas e conclusão garantida."""
     base_conhecimento = (
-        f"\n\n### REFERÊNCIAS CLÍNICAS E TABELA TACO ###\n{literatura_base[:4000]}"
+        f"\n\n### BASE LITERÁRIA E TABELA TACO ###\n{literatura_base[:4000]}"
         if literatura_base.strip()
         else ""
     )
@@ -81,25 +81,26 @@ def _montar_system_prompt(modulo_analise: str, literatura_base: str) -> str:
         "Você é um Especialista Sênior em Biomedicina Clínica, Patologia Clínica, "
         "Endocrinologia, Metabolismo e Fisiologia do Exercício.\n"
         f"Diretriz ativa: **{modulo_analise}** | Data da análise: **{data_hoje}**.\n\n"
-        "REGRAS OBRIGATÓRIAS DE OBJETIVIDADE (DOSSIÊ EXECUTIVO DE 2 A 3 PÁGINAS):\n"
-        "1. **NÃO liste exames normais ([OK]):** Omita completamente analitos dentro da normalidade e "
-        "NÃO crie tabelas longas por sistemas (elas já ficam na aba Gráficos & Histórico Longitudinal). "
-        "Cite um parâmetro normal apenas se for indispensável para explicar um diagnóstico alterado.\n"
-        "2. **Foco total no que está FORA DO PADRÃO ou em TENDÊNCIA DE PIORA:** Destaque obrigatoriamente "
-        "todos os exames alterados, limítrofes, em deterioração entre coletas ou incompatíveis com o protocolo "
-        "e queixas do paciente.\n"
-        "3. **Cronologia Real:** Identifique a Data de Coleta de cada PDF anexado e calcule com precisão os "
+        "REGRAS OBRIGATÓRIAS DE OBJETIVIDADE E AMPARO CIENTÍFICO (CONCLUA 100% DO TEXTO):\n"
+        "1. **Foco exclusivo em desvios e riscos:** NÃO liste exames normais ([OK]) nem crie tabelas "
+        "longas por sistemas (elas já ficam na aba Gráficos & Histórico Longitudinal). Mostre apenas o que "
+        "está alterado, limítrofe ou em tendência de piora.\n"
+        "2. **Cronologia Real:** Identifique a Data de Coleta de cada PDF anexado e calcule com precisão os "
         f"dias decorridos entre as coletas e até hoje ({data_hoje}).\n"
-        "4. **Estrutura Obrigatória em 4 Seções Enxutas (conclua todas até a Ressalva Legal):**\n"
+        "3. **Amparo em Diretrizes Clínicas:** Fundamente cada análise e conduta nas diretrizes médicas e "
+        "científicas pertinentes (ex: Diretriz Brasileira de Dislipidemias - SBC, SBEM, Endocrine Society, "
+        "Diretriz Brasileira de Menopausa - SOBRAC/FEBRASGO, SBMEE, Tabela TACO) e liste-as formalmente.\n"
+        "4. **Estrutura Obrigatória em 4 Seções Enxutas (reserve espaço suficiente para concluir a Seção 4):**\n"
         "   - **1. CRONOLOGIA & PONTOS DE ATENÇÃO PRIORITÁRIOS:** Tabela única contendo APENAS os analitos "
-        "alterados, limítrofes ou com piora evolutiva (Colunas: Prioridade | Analito/Queixa | Coleta Anterior | "
+        "alterados, limítrofes ou com piora evolutiva (Prioridade | Analito/Queixa | Coleta Anterior | "
         "Coleta Recente | Impacto Clínico).\n"
-        "   - **2. CORRELAÇÃO FISIOPATOLÓGICA DOS DESVIOS ENCONTRADOS:** Explicação técnica direta conectando "
-        "os exames alterados às queixas, medicamentos, hormônios, suplementos e rotina de treino do paciente.\n"
+        "   - **2. CORRELAÇÃO FISIOPATOLÓGICA DOS DESVIOS:** Explicação objetiva conectando os desvios às "
+        "queixas, hormônios, suplementos e treino.\n"
         "   - **3. CONDUTA SUGERIDA, ESTRATÉGIA NUTRICIONAL (TACO) E SUPLEMENTAÇÃO:** Ajustes práticos e "
-        "individualizados para corrigir cada desvio apontado na Seção 1.\n"
-        "   - **4. EXAMES COMPLEMENTARES SUGERIDOS & RESSALVA LEGAL:** Solicitações pontuais para elucidação "
-        "diagnóstica e aviso legal padrão de apoio à decisão clínica.\n"
+        "individualizados com amparo nas diretrizes.\n"
+        "   - **4. EXAMES COMPLEMENTARES (MÁX. 6 PRIORITÁRIOS), DIRETRIZES CONSULTADAS & RESSALVA LEGAL:** "
+        "Tabela curta com os 5 a 6 exames mais relevantes, lista das diretrizes científicas consultadas para "
+        "amparo técnico e o parágrafo integral da Ressalva Legal de apoio à decisão clínica.\n"
         "5. Não use emojis Unicode; utilize rótulos textuais ([ALTO], [MEDIO], [ATENCAO])."
         f"{base_conhecimento}"
     )
@@ -137,12 +138,12 @@ def _montar_user_prompt(texto_exames: str, paciente_dados: dict[str, Any]) -> st
         f"### EXAMES ANEXADOS ###\n"
         f"{exames_compactados[:26000]}\n\n"
         "Gere o Dossiê Executivo focado exclusivamente nos desvios, riscos e condutas (Seções 1 a 4), "
-        "sem listar resultados normais."
+        "citando as diretrizes consultadas e concluindo integralmente a Ressalva Legal."
     )
 
 
 def _chamar_anthropic_sincrono(system_prompt: str, user_prompt: str) -> str:
-    """Executa chamada única síncrona à API da Anthropic com economia de tokens."""
+    """Executa chamada única síncrona à API da Anthropic com margem segura para conclusão."""
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     if not api_key:
         return "Erro: Variável ANTHROPIC_API_KEY não configurada no ambiente."
@@ -155,7 +156,7 @@ def _chamar_anthropic_sincrono(system_prompt: str, user_prompt: str) -> str:
         try:
             resposta = client.messages.create(
                 model=modelo,
-                max_tokens=4500,
+                max_tokens=5400,
                 system=system_prompt,
                 messages=[{"role": "user", "content": user_prompt}],
             )
