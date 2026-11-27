@@ -840,8 +840,8 @@ class ClinicoState(rx.State):
                     "Dossiê gerado, mas houve falha ao salvar no banco. Baixe o PDF imediatamente."
                 )
 
-        except Exception:
-            yield rx.toast.error("Erro inesperado durante o processamento clínico.")
+        except Exception as err:
+            yield rx.toast.error(f"Falha no processamento: {type(err).__name__} - {str(err)[:140]}")
         finally:
             self.em_processamento = False
             yield
