@@ -190,8 +190,8 @@ class ClinicoState(rx.State):
     def set_nome_registro(self, nome: str):
         self.nome_registro = nome
 
-    def set_modo_paciente(self, modo: str):
-        self.modo_paciente = modo
+    def set_modo_paciente(self, modo: str | list[str]):
+        self.modo_paciente = modo[0] if isinstance(modo, list) else modo
 
     def set_novo_nome_paciente(self, nome: str):
         self.novo_nome_paciente = nome
