@@ -126,6 +126,10 @@ class ClinicoState(rx.State):
     is_admin: bool = False
     _access_token: str = ""
 
+    @rx.var
+    def esta_autenticado(self) -> bool:
+        return self.autenticado
+
     auth_modo: str = "login"
     email_input: str = ""
     senha_input: str = ""
