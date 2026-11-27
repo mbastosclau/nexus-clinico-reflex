@@ -1,5 +1,8 @@
 import asyncio
+import csv
+import io
 import os
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -40,8 +43,102 @@ def obter_literatura_com_cache() -> str:
     return texto_carregado
 
 
-# Injeta o wrapper com cache no módulo analisador sem precisar alterar arquivos externos
 conhecimento.carregar_base_conhecimento = obter_literatura_com_cache  # type: ignore[assignment]
+
+
+# ==============================================================================
+# EXTRATOR NUMÉRICO LOCAL (CUSTO ZERO) PARA GRÁFICOS EVOLUTIVOS E ARTIGOS/TCC
+# ==============================================================================
+_PADROES_BIOMARCADORES: dict[str, tuple[str, str]] = {
+    "glicemia": (
+        r"(?:glicemia(?:\s+de\s+jejum)?|glicose)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "mg/dL",
+    ),
+    "hba1c": (
+        r"(?:hemoglobina\s+glicada|hba1c)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "%",
+    ),
+    "insulina": (
+        r"(?:insulina(?:\s+basal)?)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "µUI/mL",
+    ),
+    "ldl": (
+        r"(?:colesterol\s+ldl|ldl\s*-?\s*c(?:olesterol)?)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "mg/dL",
+    ),
+    "hdl": (
+        r"(?:colesterol\s+hdl|hdl\s*-?\s*c(?:olesterol)?)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "mg/dL",
+    ),
+    "triglicerideos": (
+        r"(?:triglicer[ií]deos|triglic[eé]rides)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "mg/dL",
+    ),
+    "ferritina": (
+        r"(?:ferritina)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "ng/mL",
+    ),
+    "vitamina_d": (
+        r"(?:vitamina\s*d|25\s*-?\s*oh\s*-?\s*vitamina\s*d)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "ng/mL",
+    ),
+    "pcr": (
+        r"(?:pcr\s*(?:ultra\s*sens[ií]vel)?|prote[ií]na\s+c\s+reativa)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "mg/L",
+    ),
+    "gordura_corporal": (
+        r"(?:percentual\s+de\s+gordura|gordura\s+corporal|pgc)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "%",
+    ),
+    "massa_muscular": (
+        r"(?:massa\s+muscular\s+esquel[eé]tica|mme)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "kg",
+    ),
+}
+
+_ROTULOS_BIOMARCADORES: dict[str, str] = {
+    "peso": "Peso Corporal",
+    "gordura_corporal": "Gordura Corporal (%)",
+    "massa_muscular": "Massa Muscular (kg)",
+    "glicemia": "Glicemia de Jejum",
+    "hba1c": "Hemoglobina Glicada (HbA1c)",
+    "insulina": "Insulina Basal",
+    "ldl": "Colesterol LDL",
+    "hdl": "Colesterol HDL",
+    "triglicerideos": "Triglicerídeos",
+    "ferritina": "Ferritina",
+    "vitamina_d": "Vitamina D (25-OH)",
+    "pcr": "PCR Ultra-Sensível",
+}
+
+
+def _extrair_marcadores_texto(texto: str, biometria: dict[str, Any] | None = None) -> dict[str, float]:
+    """Extrai valores numéricos de biometria e laudos para séries temporais e estatística."""
+    valores: dict[str, float] = {}
+    if isinstance(biometria, dict):
+        peso_raw = str(biometria.get("peso", "")).replace(",", ".").strip()
+        try:
+            peso_val = float(peso_raw)
+            if 20.0 <= peso_val <= 350.0:
+                valores["peso"] = round(peso_val, 2)
+        except ValueError:
+            pass
+
+    if not texto:
+        return valores
+
+    texto_limpo = texto.lower()
+    for chave, (padrao, _) in _PADROES_BIOMARCADORES.items():
+        match = re.search(padrao, texto_limpo)
+        if match:
+            num_str = match.group(1).replace(",", ".")
+            try:
+                val = float(num_str)
+                if 0.0 < val < 5000.0:
+                    valores[chave] = round(val, 2)
+            except ValueError:
+                continue
+    return valores
 
 
 class ClinicoState(rx.State):
@@ -73,8 +170,10 @@ class ClinicoState(rx.State):
     contexto_clinico: str = ""
     modulo_analise: str = "Performance, Emagrecimento e Endocrinologia"
 
-    # --- Histórico & Análise Clínica ---
+    # --- Histórico, Evolução & Análise Clínica ---
     historico_consultas: list[dict[str, str]] = []
+    dados_grafico_evolucao: list[dict[str, Any]] = []
+    tabela_comparativa_evolucao: list[dict[str, str]] = []
     em_processamento: bool = False
     laudo_texto: str = ""
 
@@ -86,13 +185,13 @@ class ClinicoState(rx.State):
     laudos_mes_atual: int = 0
     cota_mensal_limite: int = COTA_MENSAL_PADRAO
 
-    # --- Painel Administrativo (/admin) ---
+    # --- Painel Administrativo & Pesquisa TCC (/admin) ---
     admin_carregando: bool = False
-    admin_aba_ativa: str = "profissionais"
     admin_total_profissionais: int = 0
     admin_total_pacientes: int = 0
     admin_total_laudos: int = 0
     admin_profissionais: list[dict[str, str]] = []
+    admin_pacientes_todos: list[dict[str, str]] = []
     admin_logs: list[dict[str, str]] = []
     admin_laudos: list[dict[str, str]] = []
     admin_laudo_selecionado: str = ""
@@ -147,7 +246,7 @@ class ClinicoState(rx.State):
         return create_client(SUPABASE_URL, SUPABASE_KEY, options=options)
 
     def _get_admin_client(self) -> Client:
-        """Cliente privilegiado restrito exclusivamente à rota /admin."""
+        """Cliente privilegiado restrito exclusivamente à rota /admin e pesquisa."""
         if not self.is_admin:
             raise PermissionError("Acesso restrito ao administrador do sistema.")
         if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
@@ -175,11 +274,10 @@ class ClinicoState(rx.State):
                 lambda: db.table("logs_acesso").insert(payload).execute()
             )
         except Exception:
-            # Falha silenciosa de telemetria para não interromper o fluxo clínico
             pass
 
     # ==========================================================================
-    # SETTERS EXPLÍCITOS
+    # SETTERS EXPLÍCITOS (TIPAGEM ESTRITA REFLEX)
     # ==========================================================================
     def set_email_login(self, email: str):
         self.email_login = email
@@ -216,9 +314,6 @@ class ClinicoState(rx.State):
 
     def set_modulo_analise(self, modulo: str):
         self.modulo_analise = modulo
-
-    def set_admin_aba_ativa(self, aba: str):
-        self.admin_aba_ativa = aba
 
     def fechar_modal_laudo_admin(self):
         self.admin_laudo_selecionado = ""
@@ -315,9 +410,12 @@ class ClinicoState(rx.State):
         self.paciente_ativo = ""
         self.lista_pacientes = []
         self.historico_consultas = []
+        self.dados_grafico_evolucao = []
+        self.tabela_comparativa_evolucao = []
         self.laudo_texto = ""
         self.laudos_mes_atual = 0
         self.admin_profissionais = []
+        self.admin_pacientes_todos = []
         self.admin_logs = []
         self.admin_laudos = []
         self.admin_laudo_selecionado = ""
@@ -326,6 +424,70 @@ class ClinicoState(rx.State):
             rx.clear_selected_files("up_bio"),
             rx.redirect("/"),
         ]
+
+    # ==========================================================================
+    # CONSTRUÇÃO DE SÉRIES EVOLUTIVAS E CRUZAMENTO DE MELHORA (CUSTO ZERO)
+    # ==========================================================================
+    def _recalcular_evolucao_paciente(self, registros_desc: list[dict[str, Any]]) -> None:
+        """Processa os prontuários do paciente para alimentar gráficos e tabela Delta."""
+        if not registros_desc:
+            self.dados_grafico_evolucao = []
+            self.tabela_comparativa_evolucao = []
+            return
+
+        # Ordena cronologicamente (do mais antigo para o mais recente)
+        registros_asc = list(reversed(registros_desc))
+        serie_grafico: list[dict[str, Any]] = []
+        historico_por_marcador: dict[str, list[tuple[str, float]]] = {}
+
+        for reg in registros_asc:
+            data_curta = str(reg.get("data_atendimento", ""))[:10]
+            biometria = reg.get("biometria") or {}
+            texto = str(reg.get("laudo_texto", ""))
+
+            marcadores = _extrair_marcadores_texto(texto, biometria)
+            if not marcadores:
+                continue
+
+            ponto: dict[str, Any] = {"data": data_curta}
+            for k, val in marcadores.items():
+                ponto[k] = val
+                historico_por_marcador.setdefault(k, []).append((data_curta, val))
+            serie_grafico.append(ponto)
+
+        self.dados_grafico_evolucao = serie_grafico
+
+        # Calcula tabela comparativa (Primeira Avaliação vs. Última Avaliação)
+        comparativo: list[dict[str, str]] = []
+        for chave, pontos in historico_por_marcador.items():
+            if len(pontos) < 1:
+                continue
+            data_ini, val_ini = pontos[0]
+            data_fim, val_fim = pontos[-1]
+
+            if len(pontos) == 1:
+                delta_str = "Aguardando 2ª coleta"
+                pct_str = "Linha de base"
+            else:
+                delta = round(val_fim - val_ini, 2)
+                pct = round(((val_fim - val_ini) / val_ini) * 100, 1) if val_ini != 0 else 0.0
+                sinal = "+" if delta > 0 else ""
+                delta_str = f"{sinal}{delta}"
+                pct_str = f"{sinal}{pct}%"
+
+            unidade = _PADROES_BIOMARCADORES[chave][1] if chave in _PADROES_BIOMARCADORES else "kg"
+            comparativo.append(
+                {
+                    "marcador": _ROTULOS_BIOMARCADORES.get(chave, chave),
+                    "unidade": unidade,
+                    "inicial": f"{val_ini} ({data_ini})",
+                    "atual": f"{val_fim} ({data_fim})",
+                    "delta": delta_str,
+                    "variacao_pct": pct_str,
+                }
+            )
+
+        self.tabela_comparativa_evolucao = comparativo
 
     # ==========================================================================
     # COTA MENSAL E CARREGAMENTO DE PACIENTES (RLS ATIVO)
@@ -367,7 +529,7 @@ class ClinicoState(rx.State):
             if not self.paciente_ativo and self.lista_pacientes:
                 await self._selecionar_paciente_interno(self.lista_pacientes[0])
         except Exception:
-            yield rx.toast.error("Erro ao sincronizar lista de pacientes.")  # type: ignore[misc]
+            pass
 
     async def _selecionar_paciente_interno(self, nome: str) -> None:
         self.paciente_ativo = nome
@@ -378,6 +540,8 @@ class ClinicoState(rx.State):
         self.arquivos_sangue = []
         self.arquivos_bio = []
         self.historico_consultas = []
+        self.dados_grafico_evolucao = []
+        self.tabela_comparativa_evolucao = []
 
         if not nome or not self._access_token:
             return
@@ -404,6 +568,7 @@ class ClinicoState(rx.State):
         )
 
         if pront_res.data:
+            self._recalcular_evolucao_paciente(pront_res.data)
             self.historico_consultas = [
                 {
                     "data": str(p.get("data_atendimento", ""))[:10],
@@ -491,6 +656,8 @@ class ClinicoState(rx.State):
             await self._registrar_log_acesso("EXCLUIR_PACIENTE", "Exclusão definitiva de prontuário (LGPD)")
             self.paciente_ativo = ""
             self.historico_consultas = []
+            self.dados_grafico_evolucao = []
+            self.tabela_comparativa_evolucao = []
             self.laudo_texto = ""
             await self._carregar_pacientes_interno()
             await self._atualizar_cota_mensal()
@@ -534,7 +701,7 @@ class ClinicoState(rx.State):
             )
             await self._registrar_log_acesso("ATUALIZAR_BIOMETRIA", "Atualização de parâmetros biométricos")
             await self._selecionar_paciente_interno(self.paciente_ativo)
-            return rx.toast.success("Perfil biométrico salvo com sucesso.")
+            return rx.toast.success("Perfil biométrico salvo e registrado na curva evolutiva.")
         except Exception:
             return rx.toast.error("Erro ao salvar perfil biométrico.")
 
@@ -673,7 +840,6 @@ class ClinicoState(rx.State):
                 await self._registrar_log_acesso("GERAR_LAUDO", f"Módulo: {self.modulo_analise}")
                 await self._atualizar_cota_mensal()
 
-                # Atualiza histórico mantendo o laudo recém-gerado visível na tela
                 laudo_atual_backup = self.laudo_texto
                 await self._selecionar_paciente_interno(self.paciente_ativo)
                 self.laudo_texto = laudo_atual_backup
@@ -710,8 +876,85 @@ class ClinicoState(rx.State):
         return rx.download(data=pdf_bytes, filename=nome_arq)
 
     # ==========================================================================
-    # ROTA /ADMIN — GOVERNANÇA, AUDITORIA LGPD E GESTÃO DE LAUDOS
+    # ROTA /ADMIN — GOVERNANÇA, PESQUISA CIENTÍFICA (TCC/ARTIGOS) E EXPORTAÇÃO CSV
     # ==========================================================================
+    async def baixar_pdf_admin(self, laudo_texto: str, nome_paciente: str, data_str: str):
+        if not self.is_admin or not laudo_texto:
+            return rx.toast.warning("Laudo indisponível para exportação.")
+        pdf_bytes = await asyncio.to_thread(
+            gerar_pdf_simples, laudo_texto, nome_paciente
+        )
+        data_limpa = data_str[:10].replace(":", "-")
+        nome_arq = f"Dossie_{nome_paciente.replace(' ', '_')}_{data_limpa}.pdf"
+        return rx.download(data=pdf_bytes, filename=nome_arq)
+
+    async def exportar_csv_pesquisa(self):
+        """Gera dataset CSV consolidado com métricas e biomarcadores para TCC e artigos."""
+        if not self.is_admin:
+            return rx.toast.error("Acesso restrito ao pesquisador administrador.")
+
+        try:
+            admin_db = self._get_admin_client()
+            pacs_res = await asyncio.to_thread(
+                lambda: admin_db.table("pacientes").select("id, user_id, nome").execute()
+            )
+            pronts_res = await asyncio.to_thread(
+                lambda: admin_db.table("prontuarios")
+                .select("id, profissional_id, paciente_id, data_atendimento, modulo, biometria, laudo_texto")
+                .order("data_atendimento", desc=False)
+                .execute()
+            )
+
+            pacs_map = {str(p["id"]): str(p.get("nome", "N/A")) for p in (pacs_res.data or [])}
+
+            output = io.StringIO()
+            writer = csv.writer(output, delimiter=";")
+            colunas_biomarcadores = list(_ROTULOS_BIOMARCADORES.keys())
+            header = [
+                "paciente_id",
+                "paciente_nome",
+                "profissional_id",
+                "data_atendimento",
+                "modulo",
+                "idade",
+                "sexo",
+                "objetivo",
+                "atividade_fisica",
+                *colunas_biomarcadores,
+            ]
+            writer.writerow(header)
+
+            for pr in pronts_res.data or []:
+                pac_id = str(pr.get("paciente_id", ""))
+                bio = pr.get("biometria") or {}
+                if not isinstance(bio, dict):
+                    bio = {}
+                texto = str(pr.get("laudo_texto", ""))
+                marcadores = _extrair_marcadores_texto(texto, bio)
+
+                linha = [
+                    pac_id,
+                    pacs_map.get(pac_id, "Paciente Removido"),
+                    str(pr.get("profissional_id", "")),
+                    str(pr.get("data_atendimento", ""))[:19],
+                    str(pr.get("modulo", "")),
+                    str(bio.get("idade", "")),
+                    str(bio.get("sexo", "")),
+                    str(bio.get("objetivo", "")),
+                    str(bio.get("atividade", "")),
+                ]
+                for k in colunas_biomarcadores:
+                    val = marcadores.get(k, "")
+                    linha.append(str(val).replace(".", ",") if val != "" else "")
+                writer.writerow(linha)
+
+            csv_bytes = output.getvalue().encode("utf-8-sig")
+            await self._registrar_log_acesso("EXPORTAR_CSV_TCC", "Exportação de dataset científico")
+            data_hoje = datetime.now().strftime("%Y-%m-%d")
+            return rx.download(data=csv_bytes, filename=f"NexusClinico_Dataset_Pesquisa_{data_hoje}.csv")
+        except Exception:
+            return rx.toast.error("Erro ao gerar arquivo CSV de pesquisa.")
+
     async def carregar_dados_admin(self):
         if not self.esta_autenticado or not self.is_admin:
             yield rx.toast.error("Acesso não autorizado ao painel administrativo.")
@@ -724,26 +967,24 @@ class ClinicoState(rx.State):
         try:
             admin_db = self._get_admin_client()
 
-            # 1. Lista de profissionais via Auth Admin API
             users_resp = await asyncio.to_thread(lambda: admin_db.auth.admin.list_users())
             lista_users = users_resp if isinstance(users_resp, list) else getattr(users_resp, "users", [])
 
-            # 2. Pacientes e Prontuários globais (visão administrativa)
             pacs_res = await asyncio.to_thread(
-                lambda: admin_db.table("pacientes").select("id, user_id, nome").execute()
+                lambda: admin_db.table("pacientes").select("id, user_id, nome").order("nome").execute()
             )
             pronts_res = await asyncio.to_thread(
                 lambda: admin_db.table("prontuarios")
                 .select("id, profissional_id, paciente_id, data_atendimento, modulo, laudo_texto")
                 .order("data_atendimento", desc=True)
-                .limit(200)
+                .limit(500)
                 .execute()
             )
             logs_res = await asyncio.to_thread(
                 lambda: admin_db.table("logs_acesso")
                 .select("id, email, acao, detalhes, criado_em")
                 .order("criado_em", desc=True)
-                .limit(100)
+                .limit(150)
                 .execute()
             )
 
@@ -784,6 +1025,25 @@ class ClinicoState(rx.State):
                     }
                 )
 
+            pacientes_todos_formatados: list[dict[str, str]] = []
+            for p in pacs_data:
+                pid = str(p.get("id", ""))
+                uid = str(p.get("user_id", ""))
+                qtd_consultas = sum(
+                    1
+                    for pr in pronts_data
+                    if str(pr.get("paciente_id")) == pid
+                    and pr.get("modulo") != "Atualização de Perfil"
+                )
+                pacientes_todos_formatados.append(
+                    {
+                        "id": pid,
+                        "nome": str(p.get("nome", "Sem Nome")),
+                        "profissional": mapa_emails.get(uid, uid[:8] if uid else "Sem vínculo"),
+                        "total_laudos": str(qtd_consultas),
+                    }
+                )
+
             laudos_formatados: list[dict[str, str]] = []
             for pr in pronts_data:
                 if pr.get("modulo") == "Atualização de Perfil":
@@ -794,7 +1054,7 @@ class ClinicoState(rx.State):
                     {
                         "id": str(pr.get("id", "")),
                         "data": str(pr.get("data_atendimento", ""))[:16].replace("T", " "),
-                        "profissional": mapa_emails.get(prof_id, prof_id[:8]),
+                        "profissional": mapa_emails.get(prof_id, prof_id[:8] if prof_id else "N/A"),
                         "paciente": mapa_pacientes.get(pac_id, "Paciente Removido"),
                         "modulo": str(pr.get("modulo", "Análise Clínica")),
                         "laudo": str(pr.get("laudo_texto", "")),
@@ -812,13 +1072,14 @@ class ClinicoState(rx.State):
             ]
 
             self.admin_profissionais = profissionais_formatados
+            self.admin_pacientes_todos = pacientes_todos_formatados
             self.admin_laudos = laudos_formatados
             self.admin_logs = logs_formatados
             self.admin_total_profissionais = len(profissionais_formatados)
             self.admin_total_pacientes = len(pacs_data)
             self.admin_total_laudos = len(laudos_formatados)
 
-            await self._registrar_log_acesso("ACESSO_ADMIN", "Consulta ao painel administrativo")
+            await self._registrar_log_acesso("ACESSO_ADMIN", "Consulta ao painel administrativo e pesquisa")
         except Exception:
             yield rx.toast.error("Erro ao carregar métricas administrativas. Verifique a SERVICE_ROLE_KEY.")
         finally:

@@ -1,3 +1,4 @@
+from typing import Any
 import reflex as rx
 from .state import ClinicoState
 
@@ -191,7 +192,6 @@ def tela_autenticacao() -> rx.Component:
 def sidebar_clinica() -> rx.Component:
     return rx.box(
         rx.vstack(
-            # Cabeçalho do Profissional
             rx.hstack(
                 rx.icon("activity", size=24, color=ACCENT_CYAN),
                 rx.vstack(
@@ -223,7 +223,7 @@ def sidebar_clinica() -> rx.Component:
                 ClinicoState.is_admin,
                 rx.button(
                     rx.icon("shield-check", size=16),
-                    "Painel Administrativo",
+                    "Painel Administrativo & TCC",
                     on_click=rx.redirect("/admin"),
                     variant="soft",
                     color_scheme="amber",
@@ -233,7 +233,6 @@ def sidebar_clinica() -> rx.Component:
                 ),
             ),
             rx.divider(border_color=BORDER_SUBTLE),
-            # Gestão de Pacientes
             rx.text("PRONTUÁRIO DO PACIENTE", size="1", weight="bold", color="#64748b"),
             rx.segmented_control.root(
                 rx.segmented_control.item("Selecionar", value="Selecionar Existente"),
@@ -290,7 +289,6 @@ def sidebar_clinica() -> rx.Component:
                 ),
             ),
             rx.divider(border_color=BORDER_SUBTLE),
-            # Parâmetros Biométricos
             rx.text("BIOMETRIA E CONTEXTO", size="1", weight="bold", color="#64748b"),
             rx.hstack(
                 rx.vstack(
@@ -382,7 +380,7 @@ def sidebar_clinica() -> rx.Component:
 
 
 # ==============================================================================
-# ÁREA PRINCIPAL DE ANÁLISE E HISTÓRICO LONGITUDINAL
+# ÁREA PRINCIPAL DE ANÁLISE, GRÁFICOS EVOLUTIVOS E HISTÓRICO LONGITUDINAL
 # ==============================================================================
 def card_upload_exames() -> rx.Component:
     return rx.box(
@@ -404,7 +402,6 @@ def card_upload_exames() -> rx.Component:
                 align="center",
             ),
             rx.grid(
-                # Upload Exames Laboratoriais
                 rx.box(
                     rx.vstack(
                         rx.text(
@@ -462,7 +459,6 @@ def card_upload_exames() -> rx.Component:
                     bg=BG_INPUT,
                     border=f"1px solid {BORDER_SUBTLE}",
                 ),
-                # Upload Bioimpedância
                 rx.box(
                     rx.vstack(
                         rx.text(
@@ -592,6 +588,183 @@ def card_configuracao_analise() -> rx.Component:
     )
 
 
+def linha_comparativa_evolucao(item: dict[str, str]) -> rx.Component:
+    return rx.table.row(
+        rx.table.cell(rx.text(item["marcador"], weight="bold", color="white")),
+        rx.table.cell(rx.text(item["unidade"], size="1", color="#94a3b8")),
+        rx.table.cell(rx.text(item["inicial"], size="2", color="#cbd5e1")),
+        rx.table.cell(rx.text(item["atual"], size="2", color="white", weight="medium")),
+        rx.table.cell(rx.badge(item["delta"], color_scheme="cyan", variant="soft")),
+        rx.table.cell(rx.badge(item["variacao_pct"], color_scheme="teal", variant="soft")),
+    )
+
+
+def painel_graficos_evolucao() -> rx.Component:
+    return rx.cond(
+        ClinicoState.dados_grafico_evolucao.length() > 0,
+        rx.vstack(
+            rx.grid(
+                # Gráfico 1: Composição Corporal & Peso
+                rx.box(
+                    rx.vstack(
+                        rx.hstack(
+                            rx.icon("trending-down", size=18, color="#06b6d4"),
+                            rx.text(
+                                "Curva de Composição Corporal",
+                                weight="bold",
+                                size="3",
+                                color="white",
+                            ),
+                            align="center",
+                            spacing="2",
+                        ),
+                        rx.recharts.line_chart(
+                            rx.recharts.line(
+                                data_key="peso",
+                                name="Peso (kg)",
+                                stroke="#06b6d4",
+                                stroke_width=2,
+                            ),
+                            rx.recharts.line(
+                                data_key="gordura_corporal",
+                                name="Gordura (%)",
+                                stroke="#f59e0b",
+                                stroke_width=2,
+                            ),
+                            rx.recharts.line(
+                                data_key="massa_muscular",
+                                name="Massa Muscular (kg)",
+                                stroke="#22c55e",
+                                stroke_width=2,
+                            ),
+                            rx.recharts.x_axis(data_key="data", stroke="#94a3b8"),
+                            rx.recharts.y_axis(stroke="#94a3b8"),
+                            rx.recharts.cartesian_grid(stroke_dasharray="3 3", stroke="#1e293b"),
+                            rx.recharts.tooltip(),
+                            rx.recharts.legend(),
+                            data=ClinicoState.dados_grafico_evolucao,
+                            width="100%",
+                            height=240,
+                        ),
+                        spacing="2",
+                        width="100%",
+                    ),
+                    padding="16px",
+                    border_radius="12px",
+                    bg=BG_CARD,
+                    border=f"1px solid {BORDER_SUBTLE}",
+                ),
+                # Gráfico 2: Perfil Metabólico & Lipídico
+                rx.box(
+                    rx.vstack(
+                        rx.hstack(
+                            rx.icon("activity", size=18, color="#14b8a6"),
+                            rx.text(
+                                "Evolução Metabólica & Lipídica",
+                                weight="bold",
+                                size="3",
+                                color="white",
+                            ),
+                            align="center",
+                            spacing="2",
+                        ),
+                        rx.recharts.line_chart(
+                            rx.recharts.line(
+                                data_key="glicemia",
+                                name="Glicemia (mg/dL)",
+                                stroke="#ec4899",
+                                stroke_width=2,
+                            ),
+                            rx.recharts.line(
+                                data_key="ldl",
+                                name="LDL (mg/dL)",
+                                stroke="#f97316",
+                                stroke_width=2,
+                            ),
+                            rx.recharts.line(
+                                data_key="hdl",
+                                name="HDL (mg/dL)",
+                                stroke="#10b981",
+                                stroke_width=2,
+                            ),
+                            rx.recharts.line(
+                                data_key="triglicerideos",
+                                name="Triglicerídeos",
+                                stroke="#8b5cf6",
+                                stroke_width=2,
+                            ),
+                            rx.recharts.x_axis(data_key="data", stroke="#94a3b8"),
+                            rx.recharts.y_axis(stroke="#94a3b8"),
+                            rx.recharts.cartesian_grid(stroke_dasharray="3 3", stroke="#1e293b"),
+                            rx.recharts.tooltip(),
+                            rx.recharts.legend(),
+                            data=ClinicoState.dados_grafico_evolucao,
+                            width="100%",
+                            height=240,
+                        ),
+                        spacing="2",
+                        width="100%",
+                    ),
+                    padding="16px",
+                    border_radius="12px",
+                    bg=BG_CARD,
+                    border=f"1px solid {BORDER_SUBTLE}",
+                ),
+                columns="2",
+                spacing="4",
+                width="100%",
+            ),
+            # Tabela Comparativa de Melhora (Delta e %)
+            rx.cond(
+                ClinicoState.tabela_comparativa_evolucao.length() > 0,
+                rx.box(
+                    rx.vstack(
+                        rx.hstack(
+                            rx.icon("git-compare", size=18, color=ACCENT_CYAN),
+                            rx.text(
+                                "Cruzamento Comparativo de Evolução (Primeira Coleta vs. Atual)",
+                                weight="bold",
+                                size="3",
+                                color="white",
+                            ),
+                            align="center",
+                            spacing="2",
+                        ),
+                        rx.table.root(
+                            rx.table.header(
+                                rx.table.row(
+                                    rx.table.column_header_cell("Biomarcador / Métrica"),
+                                    rx.table.column_header_cell("Unidade"),
+                                    rx.table.column_header_cell("1ª Avaliação"),
+                                    rx.table.column_header_cell("Avaliação Atual"),
+                                    rx.table.column_header_cell("Variação (Δ)"),
+                                    rx.table.column_header_cell("Evolução (%)"),
+                                )
+                            ),
+                            rx.table.body(
+                                rx.foreach(
+                                    ClinicoState.tabela_comparativa_evolucao,
+                                    linha_comparativa_evolucao,
+                                )
+                            ),
+                            width="100%",
+                        ),
+                        spacing="3",
+                        width="100%",
+                    ),
+                    padding="16px",
+                    border_radius="12px",
+                    bg=BG_CARD,
+                    border=f"1px solid {BORDER_SUBTLE}",
+                    width="100%",
+                ),
+            ),
+            spacing="4",
+            width="100%",
+        ),
+    )
+
+
 def item_historico(item: dict[str, str]) -> rx.Component:
     return rx.box(
         rx.vstack(
@@ -638,7 +811,6 @@ def workspace_clinico() -> rx.Component:
         sidebar_clinica(),
         rx.box(
             rx.vstack(
-                # Barra Superior do Paciente Ativo
                 rx.hstack(
                     rx.vstack(
                         rx.text("PACIENTE EM ATENDIMENTO", size="1", color="#64748b"),
@@ -676,7 +848,9 @@ def workspace_clinico() -> rx.Component:
                 rx.tabs.root(
                     rx.tabs.list(
                         rx.tabs.trigger("Nova Análise Clínica", value="analise"),
-                        rx.tabs.trigger("Histórico Longitudinal", value="historico"),
+                        rx.tabs.trigger(
+                            "Gráficos & Histórico Longitudinal", value="historico"
+                        ),
                     ),
                     rx.tabs.content(
                         rx.vstack(
@@ -725,6 +899,7 @@ def workspace_clinico() -> rx.Component:
                     ),
                     rx.tabs.content(
                         rx.vstack(
+                            painel_graficos_evolucao(),
                             rx.cond(
                                 ClinicoState.historico_consultas.length() > 0,
                                 rx.foreach(
@@ -741,7 +916,7 @@ def workspace_clinico() -> rx.Component:
                                     width="100%",
                                 ),
                             ),
-                            spacing="3",
+                            spacing="4",
                             padding_top="16px",
                             width="100%",
                         ),
@@ -752,7 +927,7 @@ def workspace_clinico() -> rx.Component:
                 ),
                 spacing="4",
                 width="100%",
-                max_width="1100px",
+                max_width="1150px",
                 margin="0 auto",
             ),
             flex="1",
@@ -774,7 +949,7 @@ def index() -> rx.Component:
 
 
 # ==============================================================================
-# ROTA /ADMIN — AUDITORIA LGPD, PROFISSIONAIS E LAUDOS EMITIDOS
+# ROTA /ADMIN — GOVERNANÇA, PESQUISA CIENTÍFICA (TCC/ARTIGOS) E EXPORTAÇÃO CSV
 # ==============================================================================
 def kpi_admin(titulo: str, valor: int, icone: str, cor: str) -> rx.Component:
     return rx.box(
@@ -809,6 +984,14 @@ def linha_profissional(prof: dict[str, str]) -> rx.Component:
     )
 
 
+def linha_paciente_admin(pac: dict[str, str]) -> rx.Component:
+    return rx.table.row(
+        rx.table.cell(rx.text(pac["nome"], weight="bold", color="white")),
+        rx.table.cell(rx.text(pac["profissional"], color="#cbd5e1")),
+        rx.table.cell(rx.badge(pac["total_laudos"], color_scheme="teal")),
+    )
+
+
 def linha_log_acesso(log: dict[str, str]) -> rx.Component:
     return rx.table.row(
         rx.table.cell(rx.text(log["data"], size="1", color="#94a3b8")),
@@ -825,16 +1008,30 @@ def linha_laudo_admin(item: dict[str, str]) -> rx.Component:
         rx.table.cell(rx.text(item["paciente"], weight="bold", color="white")),
         rx.table.cell(rx.badge(item["modulo"], color_scheme="cyan", variant="soft")),
         rx.table.cell(
-            rx.button(
-                rx.icon("eye", size=14),
-                "Inspecionar",
-                on_click=lambda: ClinicoState.abrir_laudo_admin(
-                    f"{item['paciente']} ({item['data']})", item["laudo"]
+            rx.hstack(
+                rx.button(
+                    rx.icon("eye", size=14),
+                    "Ler",
+                    on_click=lambda: ClinicoState.abrir_laudo_admin(
+                        f"{item['paciente']} ({item['data']})", item["laudo"]
+                    ),
+                    size="1",
+                    variant="soft",
+                    color_scheme="cyan",
+                    cursor="pointer",
                 ),
-                size="1",
-                variant="soft",
-                color_scheme="cyan",
-                cursor="pointer",
+                rx.button(
+                    rx.icon("download", size=14),
+                    "PDF",
+                    on_click=lambda: ClinicoState.baixar_pdf_admin(
+                        item["laudo"], item["paciente"], item["data"]
+                    ),
+                    size="1",
+                    variant="soft",
+                    color_scheme="green",
+                    cursor="pointer",
+                ),
+                spacing="2",
             )
         ),
     )
@@ -843,14 +1040,17 @@ def linha_laudo_admin(item: dict[str, str]) -> rx.Component:
 def admin_page() -> rx.Component:
     return rx.box(
         rx.vstack(
-            # Cabeçalho Administrativo
             rx.hstack(
                 rx.hstack(
                     rx.icon("shield-check", size=26, color="#f59e0b"),
                     rx.vstack(
-                        rx.heading("Governança & Auditoria — Nexus Clínico", size="6", color="white"),
+                        rx.heading(
+                            "Governança, Pesquisa & Auditoria — Nexus Clínico",
+                            size="6",
+                            color="white",
+                        ),
                         rx.text(
-                            "Controle administrativo, conformidade LGPD e rastreabilidade de dossiês",
+                            "Acesso total para pesquisa científica (TCC/Artigos), auditoria LGPD e exportação de dados",
                             size="2",
                             color="#94a3b8",
                         ),
@@ -862,6 +1062,13 @@ def admin_page() -> rx.Component:
                 ),
                 rx.spacer(),
                 rx.hstack(
+                    rx.button(
+                        rx.icon("file-spreadsheet", size=15),
+                        "Exportar CSV (TCC / Artigos)",
+                        on_click=ClinicoState.exportar_csv_pesquisa,
+                        color_scheme="green",
+                        cursor="pointer",
+                    ),
                     rx.button(
                         rx.icon("refresh-cw", size=15),
                         "Atualizar",
@@ -888,7 +1095,6 @@ def admin_page() -> rx.Component:
                 bg=BG_CARD,
                 border=f"1px solid {BORDER_SUBTLE}",
             ),
-            # KPIs Globais
             rx.grid(
                 kpi_admin(
                     "Profissionais Cadastrados",
@@ -897,7 +1103,7 @@ def admin_page() -> rx.Component:
                     "#06b6d4",
                 ),
                 kpi_admin(
-                    "Pacientes Ativos",
+                    "Pacientes na Base Total",
                     ClinicoState.admin_total_pacientes,
                     "heart-pulse",
                     "#14b8a6",
@@ -912,12 +1118,12 @@ def admin_page() -> rx.Component:
                 spacing="4",
                 width="100%",
             ),
-            # Abas Administrativas
             rx.tabs.root(
                 rx.tabs.list(
                     rx.tabs.trigger("Profissionais", value="profissionais"),
+                    rx.tabs.trigger("Todos os Pacientes", value="pacientes"),
+                    rx.tabs.trigger("Todos os Laudos Emitidos", value="laudos"),
                     rx.tabs.trigger("Auditoria LGPD (logs_acesso)", value="logs"),
-                    rx.tabs.trigger("Laudos Emitidos", value="laudos"),
                 ),
                 rx.tabs.content(
                     rx.box(
@@ -953,6 +1159,60 @@ def admin_page() -> rx.Component:
                         rx.table.root(
                             rx.table.header(
                                 rx.table.row(
+                                    rx.table.column_header_cell("Paciente"),
+                                    rx.table.column_header_cell("Profissional Responsável"),
+                                    rx.table.column_header_cell("Laudos Gerados"),
+                                )
+                            ),
+                            rx.table.body(
+                                rx.foreach(
+                                    ClinicoState.admin_pacientes_todos,
+                                    linha_paciente_admin,
+                                )
+                            ),
+                            width="100%",
+                        ),
+                        padding="16px",
+                        border_radius="12px",
+                        bg=BG_CARD,
+                        border=f"1px solid {BORDER_SUBTLE}",
+                        margin_top="12px",
+                    ),
+                    value="pacientes",
+                ),
+                rx.tabs.content(
+                    rx.box(
+                        rx.table.root(
+                            rx.table.header(
+                                rx.table.row(
+                                    rx.table.column_header_cell("Data"),
+                                    rx.table.column_header_cell("Profissional"),
+                                    rx.table.column_header_cell("Paciente"),
+                                    rx.table.column_header_cell("Módulo"),
+                                    rx.table.column_header_cell("Ações"),
+                                )
+                            ),
+                            rx.table.body(
+                                rx.foreach(
+                                    ClinicoState.admin_laudos,
+                                    linha_laudo_admin,
+                                )
+                            ),
+                            width="100%",
+                        ),
+                        padding="16px",
+                        border_radius="12px",
+                        bg=BG_CARD,
+                        border=f"1px solid {BORDER_SUBTLE}",
+                        margin_top="12px",
+                    ),
+                    value="laudos",
+                ),
+                rx.tabs.content(
+                    rx.box(
+                        rx.table.root(
+                            rx.table.header(
+                                rx.table.row(
                                     rx.table.column_header_cell("Data / Hora (UTC)"),
                                     rx.table.column_header_cell("Usuário"),
                                     rx.table.column_header_cell("Evento"),
@@ -975,38 +1235,9 @@ def admin_page() -> rx.Component:
                     ),
                     value="logs",
                 ),
-                rx.tabs.content(
-                    rx.box(
-                        rx.table.root(
-                            rx.table.header(
-                                rx.table.row(
-                                    rx.table.column_header_cell("Data"),
-                                    rx.table.column_header_cell("Profissional"),
-                                    rx.table.column_header_cell("Paciente"),
-                                    rx.table.column_header_cell("Módulo"),
-                                    rx.table.column_header_cell("Ação"),
-                                )
-                            ),
-                            rx.table.body(
-                                rx.foreach(
-                                    ClinicoState.admin_laudos,
-                                    linha_laudo_admin,
-                                )
-                            ),
-                            width="100%",
-                        ),
-                        padding="16px",
-                        border_radius="12px",
-                        bg=BG_CARD,
-                        border=f"1px solid {BORDER_SUBTLE}",
-                        margin_top="12px",
-                    ),
-                    value="laudos",
-                ),
                 default_value="profissionais",
                 width="100%",
             ),
-            # Modal de Inspeção de Laudo
             rx.dialog.root(
                 rx.dialog.content(
                     rx.dialog.title(ClinicoState.admin_laudo_titulo),
@@ -1036,7 +1267,7 @@ def admin_page() -> rx.Component:
             ),
             spacing="4",
             width="100%",
-            max_width="1200px",
+            max_width="1250px",
             margin="0 auto",
         ),
         min_height="100vh",
@@ -1056,6 +1287,6 @@ app.add_page(index, route="/", title="Nexus Clínico | Inteligência Médica")
 app.add_page(
     admin_page,
     route="/admin",
-    title="Admin | Nexus Clínico",
+    title="Admin & Pesquisa | Nexus Clínico",
     on_load=ClinicoState.carregar_dados_admin,
 )
