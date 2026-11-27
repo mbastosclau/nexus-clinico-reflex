@@ -135,12 +135,12 @@ def _montar_user_prompt(texto_exames: str, paciente_dados: dict[str, Any]) -> st
 
 
 def _chamar_anthropic_sincrono(system_prompt: str, user_prompt: str) -> str:
-    """Executa chamada única síncrona à API da Anthropic com controle de custo e timeout."""
+    """Executa chamada única síncrona à API da Anthropic sem argumentos extras."""
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     if not api_key:
         return "Erro: Variável ANTHROPIC_API_KEY não configurada no ambiente."
 
-    client = Anthropic(api_key=api_key, timeout=150.0, max_retries=1)
+    client = Anthropic(api_key=api_key, timeout=150.0)
     modelos = _obter_modelos_candidatos()
     ultimo_erro: Exception | None = None
 
@@ -149,7 +149,6 @@ def _chamar_anthropic_sincrono(system_prompt: str, user_prompt: str) -> str:
             resposta = client.messages.create(
                 model=modelo,
                 max_tokens=5500,
-                temperature=0.2,
                 system=system_prompt,
                 messages=[{"role": "user", "content": user_prompt}],
             )
@@ -178,7 +177,7 @@ async def processar_exames_clinicos(
     modulo_analise: str,
     literatura_base: str = "",
 ) -> str:
-    """Ponto de entrada assíncrono chamado pelo ClinicoState (aceita 3 ou 4 argumentos)."""
+    """Ponto de entrada assíncrono chamado pelo ClinicoState."""
     if not texto_exames or not texto_exames.strip():
         return "Erro: Nenhum conteúdo de exame foi fornecido para análise."
 
