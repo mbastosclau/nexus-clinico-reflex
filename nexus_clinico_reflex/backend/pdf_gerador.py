@@ -68,7 +68,6 @@ def _sanitizar_texto_latin1(texto: str) -> str:
     for origem, destino in mapa_emojis_simbolos.items():
         texto = texto.replace(origem, destino)
 
-    # Remove eventuais emojis residuais fora do plano BMP (evita '?')
     texto = re.sub(r"[\U00010000-\U0010FFFF]", "", texto)
     return texto.encode("latin-1", "replace").decode("latin-1")
 
@@ -79,7 +78,6 @@ def _renderizar_tabela_markdown(pdf: PDFExecutivo, linhas_tabela: list[str]) -> 
     for linha in linhas_tabela:
         conteudo = linha.strip().strip("|")
         celulas = [c.strip() for c in conteudo.split("|")]
-        # Ignora a linha separadora (ex: --- | ---)
         if all(re.fullmatch(r":?-+:?", c.replace(" ", "")) for c in celulas if c):
             continue
         if celulas:
@@ -89,7 +87,7 @@ def _renderizar_tabela_markdown(pdf: PDFExecutivo, linhas_tabela: list[str]) -> 
         return
 
     num_cols = max(len(r) for r in linhas_validas)
-    largura_util = 186.0  # 210mm A4 - 24mm margens
+    largura_util = 186.0
     largura_col = largura_util / num_cols
 
     pdf.ln(2)
@@ -107,7 +105,6 @@ def _renderizar_tabela_markdown(pdf: PDFExecutivo, linhas_tabela: list[str]) -> 
             pdf.set_font("Arial", "", 8.5)
             pdf.set_text_color(30, 41, 59)
 
-        # Calcula altura necessária da linha conforme quebra de texto
         max_linhas_celula = 1
         for cel in row:
             chars_por_linha = max(int(largura_col / 1.9), 8)
@@ -144,7 +141,6 @@ def gerar_pdf_simples(texto_laudo: str, nome_paciente: str) -> bytes:
     nome_formatado = _sanitizar_texto_latin1(nome_paciente.strip().title())
     texto_limpo = _sanitizar_texto_latin1(texto_laudo)
 
-    # Bloco de identificação do paciente
     data_atual = datetime.now().strftime("%d/%m/%Y as %H:%M")
     pdf.set_fill_color(241, 245, 249)
     pdf.set_draw_color(203, 213, 225)
@@ -162,7 +158,6 @@ def gerar_pdf_simples(texto_laudo: str, nome_paciente: str) -> bytes:
     for linha in linhas:
         texto_linha = linha.strip()
 
-        # Agrupa linhas consecutivas de tabela Markdown
         if texto_linha.startswith("|") and texto_linha.endswith("|"):
             buffer_tabela.append(texto_linha)
             continue
@@ -174,20 +169,18 @@ def gerar_pdf_simples(texto_laudo: str, nome_paciente: str) -> bytes:
             pdf.ln(2.5)
             continue
 
-        # Títulos principais numerados (ex: "1. SINTESE CLINICA..." ou "2.1 Hematologia")
         eh_titulo_secao = bool(re.match(r"^\d+(\.\d+)?\s+[A-ZÀ-Ú]", texto_linha))
         eh_caixa_alta = texto_linha.isupper() and len(texto_linha) > 4 and not texto_linha.startswith("-")
 
         if eh_titulo_secao or eh_caixa_alta:
             pdf.ln(3.5)
             pdf.set_font("Arial", "B", 10.5)
-            pdf.set_text_color(14, 116, 144)  # Ciano escuro clínico
+            pdf.set_text_color(14, 116, 144)
             pdf.multi_cell(0, 5.8, txt=texto_linha)
             pdf.set_draw_color(226, 232, 240)
             pdf.line(12, pdf.get_y(), 198, pdf.get_y())
             pdf.ln(1.5)
         elif texto_linha.startswith(">"):
-            # Destaque de alerta clínico (blockquote)
             texto_alerta = texto_linha.lstrip("> ").strip()
             pdf.ln(1.5)
             pdf.set_fill_color(254, 242, 242)
