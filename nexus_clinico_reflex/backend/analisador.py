@@ -95,30 +95,53 @@ def _montar_user_prompt(texto_exames: str, paciente_dados: dict[str, Any]) -> st
 
 
 def _chamar_anthropic_sincrono(system_prompt: str, user_prompt: str) -> str:
-    """Executa chamada síncrona à API da Anthropic com fallback automático de modelos."""
+    """Executa chamada síncrona à API da Anthropic com fallback e continuação automática."""
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     if not api_key:
         return "Erro: Variável ANTHROPIC_API_KEY não configurada no ambiente."
 
-    client = Anthropic(api_key=api_key)
+    client = Anthropic(api_key=api_key, timeout=120.0)
     modelos = _obter_modelos_candidatos()
     ultimo_erro: Exception | None = None
 
     for modelo in modelos:
         try:
-            resposta = client.messages.create(
-                model=modelo,
-                max_tokens=4096,
-                system=system_prompt,
-                messages=[{"role": "user", "content": user_prompt}],
-            )
-            blocos_texto = [
-                bloco.text
-                for bloco in resposta.content
-                if getattr(bloco, "type", "") == "text" and getattr(bloco, "text", "")
-            ]
-            if blocos_texto:
-                return "\n".join(blocos_texto).strip()
+            mensagens: list[dict[str, str]] = [{"role": "user", "content": user_prompt}]
+            texto_acumulado = ""
+
+            for _ in range(3):  # Até 3 continuações caso atinja o limite de tokens
+                resposta = client.messages.create(
+                    model=modelo,
+                    max_tokens=8192,
+                    system=system_prompt,
+                    messages=mensagens,
+                )
+                blocos_texto = [
+                    bloco.text
+                    for bloco in resposta.content
+                    if getattr(bloco, "type", "") == "text" and getattr(bloco, "text", "")
+                ]
+                trecho = "\n".join(blocos_texto).strip()
+                if trecho:
+                    texto_acumulado = f"{texto_acumulado}\n{trecho}".strip() if texto_acumulado else trecho
+
+                if getattr(resposta, "stop_reason", "") != "max_tokens":
+                    break
+
+                mensagens = [
+                    {"role": "user", "content": user_prompt},
+                    {"role": "assistant", "content": texto_acumulado},
+                    {
+                        "role": "user",
+                        "content": (
+                            "Continue o dossiê clínico exatamente de onde parou, sem repetir "
+                            "nada do texto anterior, concluindo todas as seções restantes."
+                        ),
+                    },
+                ]
+
+            if texto_acumulado:
+                return texto_acumulado
             return "Erro: A API retornou uma resposta vazia."
         except Exception as err:
             ultimo_erro = err
