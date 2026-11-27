@@ -1,122 +1,181 @@
+import asyncio
 import os
+import re
+from datetime import datetime
+from typing import Any
 from anthropic import Anthropic
-from dotenv import load_dotenv
-from . import conhecimento
 
-load_dotenv()
 
-def processar_exames_clinicos(texto_exames: str, paciente: dict, modulo: str) -> str:
-    try:
-        client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"), timeout=90.0, max_retries=1)
-    except Exception as e:
-        return f"Erro de configuração da API: {str(e)}"
+def _obter_modelos_candidatos() -> list[str]:
+    """Retorna lista ordenada de modelos Claude com fallback seguro e econômico."""
+    modelo_env = os.getenv("ANTHROPIC_MODEL", "").strip()
+    candidatos = [
+        modelo_env,
+        "claude-sonnet-4-20250514",
+        "claude-3-7-sonnet-latest",
+        "claude-3-5-sonnet-latest",
+        "claude-3-5-haiku-latest",
+    ]
+    modelos_unicos: list[str] = []
+    for m in candidatos:
+        if m and m not in modelos_unicos:
+            modelos_unicos.append(m)
+    return modelos_unicos
 
-    base_literatura = conhecimento.carregar_base_conhecimento()
 
-    historico_prompt = ""
-    if paciente.get('laudo_anterior'):
-        historico_prompt = f"""
-    HISTÓRICO DO PACIENTE (ATENDIMENTO DE RETORNO):
-    Data da Última Consulta: {paciente.get('data_anterior')}
-    Laudo Anterior: {paciente.get('laudo_anterior')}
-    
-    -> IMPORTANTE: Como este é um paciente de RETORNO, você deve comparar os novos exames com o laudo anterior e destacar explicitamente a evolução clínica (melhora, piora ou estabilidade) nos eixos metabólicos, mencionando a data da última consulta.
-    """
+def _compactar_texto_exame(texto_bruto: str) -> str:
+    """Remove ruídos repetitivos de cabeçalho/rodapé de laboratórios para economizar tokens."""
+    linhas_filtradas: list[str] = []
+    vistas_recentes: set[str] = set()
+    padroes_ruido = (
+        "assinado eletronicamente",
+        "crf ",
+        "crm ",
+        "crbm ",
+        "responsável técnico",
+        "responsavel tecnico",
+        "página ",
+        "pagina ",
+        "endereço:",
+        "endereco:",
+        "cnpj:",
+        "sac:",
+        "atendimento ao cliente",
+        "liberado eletronicamente",
+    )
 
-    prompt_mestre = f"""
-    DADOS DO PACIENTE:
-    Nome: {paciente.get('nome', 'N/A')} | Idade: {paciente.get('idade', 'N/A')} | Sexo: {paciente.get('sexo', 'N/A')}
-    Objetivo: {paciente.get('objetivo', 'N/A')}
-    Contexto Biométrico e Atividade: {paciente.get('contexto', 'N/A')}
-    {historico_prompt}
-    
-    MÓDULO DE ANÁLISE: {modulo}
-    
-    RESULTADOS LABORATORIAIS E BIOIMPEDÂNCIA EXTRAÍDOS:
-    {texto_exames}
-    
-    DOCUMENTOS OFICIAIS DE BASE (TACO E DIRETRIZES DO PROJETO):
-    {base_literatura}
-    
-    INSTRUÇÃO DE COMPARAÇÃO EVOLUTIVA:
-    O paciente possui o seguinte histórico clínico/anamnese: {paciente.get('contexto', '')}
-    E o seguinte laudo anterior: {paciente.get('laudo_anterior', '')}
-    
-    SE HOUVER UM LAUDO ANTERIOR FORNECIDO: Você DEVE obrigatoriamente criar uma seção intitulada "COMPARAÇÃO EVOLUTIVA". Faça o cruzamento direto dos marcadores novos com os marcadores do laudo antigo e declare expressamente se houve MELHORA, PIORA ou ESTABILIZAÇÃO do quadro (ex: "Glicemia reduziu de 120 para 105 - Melhora"). Avalie os exames novos sempre à luz das doenças de base e medicamentos relatados na anamnese.
+    for linha in texto_bruto.splitlines():
+        limpa = re.sub(r"\s+", " ", linha).strip()
+        if len(limpa) < 2:
+            continue
+        lower = limpa.lower()
+        if any(p in lower for p in padroes_ruido):
+            continue
+        # Evita linhas administrativas duplicadas idênticas (mantém linhas numéricas de exames)
+        if not any(ch.isdigit() for ch in limpa):
+            if lower in vistas_recentes:
+                continue
+            vistas_recentes.add(lower)
+        linhas_filtradas.append(limpa)
 
-    DIRETRIZ CLÍNICA - SÍNTESE EXECUTIVA (ECONOMIA DE TOKENS):
-    Você é um Copiloto Médico Sênior. O usuário final já é um médico experiente, portanto, É ESTRITAMENTE PROIBIDO explicar conceitos básicos de medicina. Vá direto aos achados.
-    
-    REGRAS DE CONCISÃO EXTREMA (MÁXIMO DE 2 PÁGINAS):
-    1. Na Seção 2, agrupe os eixos em BULLET POINTS (tópicos curtos). Proibido usar parágrafos longos. Ignore eixos 100% normais se não forem relevantes.
-    2. NÃO GERE cardápios.
-    3. Na Seção 3, cite de 3 a 4 alimentos da TABELA TACO de forma ULTRA-RESUMIDA (Apenas nome e principal benefício em uma linha).
-    4. Na Seção 4, cite as 2 ou 3 diretrizes base mais relevantes em uma ÚNICA FRASE CONCISA. Proibido listar e explicar o que cada diretriz fez.
-    
-    ESTRUTURA OBRIGATÓRIA:
-    1. RESUMO EXECUTIVO E ALERTAS
-    2. ANÁLISE DOS EIXOS METABÓLICOS E COMPARAÇÃO EVOLUTIVA (Apenas achados relevantes, em tópicos diretos, integrando o histórico se houver)
-    3. PLANO DE AÇÃO E ESTRATÉGIA NUTRICIONAL (Ultra-conciso, com 3-4 exemplos TACO)
-    4. PARECER, REFERENCIAL TEÓRICO (Citar 2-3 fontes em 1 linha) E RESSALVA LEGAL (Incluir a frase de responsabilidade do profissional).
-    """
+    return "\n".join(linhas_filtradas)
 
-    sistema_prompt = "Você é uma IA médica de alta performance. Complete obrigatoriamente todas as 4 seções até a RESSALVA LEGAL."
-    mensagens_api = [{"role": "user", "content": prompt_mestre}]
-    laudo_acumulado = ""
 
-    try:
-        for tentativa in range(3):
-            try:
-                resposta = client.messages.create(
-                    model="claude-sonnet-5-5",
-                    max_tokens=8192,
-                    thinking={"type": "between_tools"},
-                    system=sistema_prompt,
-                    messages=mensagens_api
-                )
-            except Exception:
-                resposta = client.messages.create(
-                    model="claude-sonnet-5-5",
-                    max_tokens=8192,
-                    system=sistema_prompt,
-                    messages=mensagens_api
-                )
+def _montar_system_prompt(modulo_analise: str, literatura_base: str) -> str:
+    """Constrói a diretriz clínica especializada enxuta e completa."""
+    base_conhecimento = (
+        f"\n\n### REFERÊNCIAS CLÍNICAS ###\n{literatura_base[:4500]}"
+        if literatura_base.strip()
+        else ""
+    )
+    data_hoje = datetime.now().strftime("%d/%m/%Y")
 
-            trecho_atual = []
-            for bloco in resposta.content:
-                if getattr(bloco, 'type', None) == 'text' and hasattr(bloco, 'text'):
-                    trecho_atual.append(bloco.text)
-                elif hasattr(bloco, 'text') and bloco.text:
-                    trecho_atual.append(bloco.text)
-                elif isinstance(bloco, dict) and bloco.get('type') == 'text':
-                    trecho_atual.append(bloco.get('text', ''))
+    return (
+        "Você é um Especialista Sênior em Biomedicina Clínica, Patologia Clínica, "
+        "Endocrinologia, Metabolismo e Fisiologia do Exercício.\n"
+        f"Diretriz ativa: **{modulo_analise}** | Data da análise: **{data_hoje}**.\n\n"
+        "Regras obrigatórias (seja objetivo, denso e completo até o fim sem prolixidade):\n"
+        "1. **Cronologia Real:** Identifique a **Data de Coleta** de CADA PDF anexado e compare com a data atual "
+        f"({data_hoje}), informando o intervalo exato entre as coletas.\n"
+        "2. **Comparação Evolutiva Obrigatória:** Se houver 2+ exames de datas distintas ou histórico anterior, "
+        "inclua uma tabela Markdown comparando: Analito | Coleta Anterior | Coleta Recente | Variação | Status.\n"
+        "3. **Correlação Fisiopatológica:** Cruze perfil glicêmico, lipídico, inflamatório, hormonal, "
+        "hematológico, hepático, renal e bioimpedância com medicamentos e suplementos da anamnese.\n"
+        "4. **Estrutura Obrigatória (conclua todas as 5 seções dentro do limite de espaço):**\n"
+        "   - **1. SÍNTESE CLÍNICA, CRONOLOGIA & ACHADOS PRIORITÁRIOS**\n"
+        "   - **2. ANÁLISE INTEGRADA POR SISTEMAS (Hematologia, Metabolismo, Endócrino, Hepático/Renal)**\n"
+        "   - **3. EVOLUÇÃO COMPARATIVA LONGITUDINAL (Tabela por Data de Coleta)**\n"
+        "   - **4. ESTRATÉGIA NUTRICIONAL, SUPLEMENTAÇÃO E CONDUTA SUGERIDA**\n"
+        "   - **5. EXAMES COMPLEMENTARES SUGERIDOS & RESSALVA LEGAL**\n"
+        "5. Não use emojis Unicode; utilize tags textuais ([ALTO], [MEDIO], [ATENCAO], [OK])."
+        f"{base_conhecimento}"
+    )
 
-            texto_trecho = "\n\n".join(trecho_atual).strip()
-            if texto_trecho:
-                if not laudo_acumulado:
-                    laudo_acumulado = texto_trecho
-                else:
-                    separador = " " if not laudo_acumulado.endswith((".", ":", "\n")) else "\n"
-                    laudo_acumulado = laudo_acumulado + separador + texto_trecho
 
-            motivo_parada = getattr(resposta, "stop_reason", "")
-            texto_lower = laudo_acumulado.lower()
+def _montar_user_prompt(texto_exames: str, paciente_dados: dict[str, Any]) -> str:
+    """Organiza os dados biométricos, anamnese, histórico anterior e exames compactados."""
+    nome = paciente_dados.get("nome", "Paciente")
+    idade = paciente_dados.get("idade", "Não informada")
+    sexo = paciente_dados.get("sexo", "Não informado")
+    peso = paciente_dados.get("peso", "Não informado")
+    atividade = paciente_dados.get("atividade", "Não informada")
+    objetivo = paciente_dados.get("objetivo", "Não informado")
+    contexto = str(paciente_dados.get("contexto", "")).strip() or "Sem observações adicionais."
+    data_hoje = datetime.now().strftime("%d/%m/%Y")
 
-            concluiu_secao_4 = ("4." in laudo_acumulado and "responsabilidade" in texto_lower)
+    laudo_anterior = str(paciente_dados.get("laudo_anterior", "")).strip()
+    data_anterior = str(paciente_dados.get("data_anterior", "")).strip()
 
-            if concluiu_secao_4 or (motivo_parada != "max_tokens" and "4." in laudo_acumulado):
-                break
+    bloco_historico = ""
+    if laudo_anterior:
+        bloco_historico = (
+            f"\n### HISTÓRICO ANTERIOR ({data_anterior}) ###\n"
+            f"{laudo_anterior[:3500]}\n"
+        )
 
-            mensagens_api = [
-                {"role": "user", "content": prompt_mestre},
-                {"role": "assistant", "content": laudo_acumulado},
-                {
-                    "role": "user",
-                    "content": "Continue o dossiê clínico EXATAMENTE da última palavra onde parou, sem repetir absolutamente nada do que já foi escrito e sem comentários introdutórios, completando o restante até a RESSALVA LEGAL da seção 4."
-                }
+    exames_compactados = _compactar_texto_exame(texto_exames)
+
+    return (
+        f"### PACIENTE (ANÁLISE EM {data_hoje}) ###\n"
+        f"Nome: {nome} | Idade: {idade} anos | Sexo: {sexo} | Peso: {peso} kg\n"
+        f"Atividade Física: {atividade} | Objetivo: {objetivo}\n"
+        f"Anamnese/Protocolo: {contexto}\n"
+        f"{bloco_historico}\n"
+        f"### EXAMES ANEXADOS ###\n"
+        f"{exames_compactados[:28000]}\n\n"
+        "Elabore o Dossiê Clínico Completo cobrindo rigorosamente as seções 1 a 5."
+    )
+
+
+def _chamar_anthropic_sincrono(system_prompt: str, user_prompt: str) -> str:
+    """Executa chamada única síncrona à API da Anthropic com controle de custo e timeout."""
+    api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    if not api_key:
+        return "Erro: Variável ANTHROPIC_API_KEY não configurada no ambiente."
+
+    client = Anthropic(api_key=api_key, timeout=150.0, max_retries=1)
+    modelos = _obter_modelos_candidatos()
+    ultimo_erro: Exception | None = None
+
+    for modelo in modelos:
+        try:
+            resposta = client.messages.create(
+                model=modelo,
+                max_tokens=5500,
+                temperature=0.2,
+                system=system_prompt,
+                messages=[{"role": "user", "content": user_prompt}],
+            )
+            blocos_texto = [
+                bloco.text
+                for bloco in resposta.content
+                if getattr(bloco, "type", "") == "text" and getattr(bloco, "text", "")
             ]
+            texto_final = "\n".join(blocos_texto).strip()
+            if texto_final:
+                return texto_final
+            return "Erro: A API retornou uma resposta vazia."
+        except Exception as err:
+            ultimo_erro = err
+            msg_erro = str(err).lower()
+            if "not_found_error" in msg_erro or "404" in msg_erro or "model:" in msg_erro:
+                continue
+            return f"Erro na comunicação com a API do Claude ({type(err).__name__}): {err}"
 
-        return laudo_acumulado.strip() if laudo_acumulado else "Erro: Nenhum texto retornado pela IA."
-        
-    except Exception as e:
-        return f"Erro na comunicação com a API do Claude: {str(e)}"
+    return f"Erro na comunicação com a API do Claude: nenhum modelo disponível ({ultimo_erro})"
+
+
+async def processar_exames_clinicos(
+    texto_exames: str,
+    paciente_dados: dict[str, Any],
+    modulo_analise: str = "Clínica Geral & Longevidade",
+    literatura_base: str = "",
+) -> str:
+    """Ponto de entrada assíncrono chamado pelo ClinicoState."""
+    if not texto_exames or not texto_exames.strip():
+        return "Erro: Nenhum texto válido foi extraído dos exames enviados."
+
+    system_prompt = _montar_system_prompt(modulo_analise, literatura_base)
+    user_prompt = _montar_user_prompt(texto_exames, paciente_dados)
+
+    return await asyncio.to_thread(_chamar_anthropic_sincrono, system_prompt, user_prompt)
