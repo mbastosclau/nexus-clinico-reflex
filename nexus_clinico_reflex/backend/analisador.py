@@ -109,7 +109,6 @@ def _chamar_anthropic_sincrono(system_prompt: str, user_prompt: str) -> str:
             resposta = client.messages.create(
                 model=modelo,
                 max_tokens=4096,
-                temperature=0.2,
                 system=system_prompt,
                 messages=[{"role": "user", "content": user_prompt}],
             )
