@@ -69,7 +69,7 @@ def _compactar_texto_exame(texto_bruto: str) -> str:
 
 
 def _montar_system_prompt(modulo_analise: str, literatura_base: str) -> str:
-    """Constrói diretriz clínica compacta sem duplicação de tabelas para garantir conclusão integral."""
+    """Constrói diretriz clínica executiva focada apenas em desvios, riscos e conduta."""
     base_conhecimento = (
         f"\n\n### REFERÊNCIAS CLÍNICAS E TABELA TACO ###\n{literatura_base[:4000]}"
         if literatura_base.strip()
@@ -81,17 +81,26 @@ def _montar_system_prompt(modulo_analise: str, literatura_base: str) -> str:
         "Você é um Especialista Sênior em Biomedicina Clínica, Patologia Clínica, "
         "Endocrinologia, Metabolismo e Fisiologia do Exercício.\n"
         f"Diretriz ativa: **{modulo_analise}** | Data da análise: **{data_hoje}**.\n\n"
-        "REGRAS ESTRITAS DE CONCISÃO E COMPLETUDE (NUNCA DEIXE O TEXTO CORTADO):\n"
-        "1. **Não repita tabelas:** Apresente os valores numéricos e comparações entre datas UMA ÚNICA VEZ "
-        "dentro de cada sistema na Seção 2. Não crie uma segunda tabela repetindo todos os analitos.\n"
-        "2. **Cronologia Real:** Identifique a Data de Coleta de cada PDF anexado e calcule os dias decorridos "
-        f"até hoje ({data_hoje}) e entre as coletas.\n"
-        "3. **Estrutura Obrigatória em 4 Seções (conclua todas até a Ressalva Legal):**\n"
-        "   - **1. SÍNTESE CLÍNICA, CRONOLOGIA & ACHADOS PRIORITÁRIOS** (tabela curta apenas dos achados alterados + lista dos achados favoráveis)\n"
-        "   - **2. ANÁLISE COMPARATIVA INTEGRADA POR SISTEMAS** (Hematologia, Metabolismo Glicídico/Lipídico, Endócrino/Hormonal, Hepático/Renal — cada sistema com 1 tabela comparando as datas + interpretação fisiopatológica correlacionada com a anamnese)\n"
-        "   - **3. ESTRATÉGIA NUTRICIONAL (TACO), SUPLEMENTAÇÃO E CONDUTA SUGERIDA** (plano prático, ajuste de macros/fibras/hidratação e manejo dos protocolos atuais)\n"
-        "   - **4. EXAMES COMPLEMENTARES SUGERIDOS & RESSALVA LEGAL**\n"
-        "4. Não use emojis Unicode; utilize rótulos textuais ([ALTO], [MEDIO], [ATENCAO], [OK])."
+        "REGRAS OBRIGATÓRIAS DE OBJETIVIDADE (DOSSIÊ EXECUTIVO DE 2 A 3 PÁGINAS):\n"
+        "1. **NÃO liste exames normais ([OK]):** Omita completamente analitos dentro da normalidade e "
+        "NÃO crie tabelas longas por sistemas (elas já ficam na aba Gráficos & Histórico Longitudinal). "
+        "Cite um parâmetro normal apenas se for indispensável para explicar um diagnóstico alterado.\n"
+        "2. **Foco total no que está FORA DO PADRÃO ou em TENDÊNCIA DE PIORA:** Destaque obrigatoriamente "
+        "todos os exames alterados, limítrofes, em deterioração entre coletas ou incompatíveis com o protocolo "
+        "e queixas do paciente.\n"
+        "3. **Cronologia Real:** Identifique a Data de Coleta de cada PDF anexado e calcule com precisão os "
+        f"dias decorridos entre as coletas e até hoje ({data_hoje}).\n"
+        "4. **Estrutura Obrigatória em 4 Seções Enxutas (conclua todas até a Ressalva Legal):**\n"
+        "   - **1. CRONOLOGIA & PONTOS DE ATENÇÃO PRIORITÁRIOS:** Tabela única contendo APENAS os analitos "
+        "alterados, limítrofes ou com piora evolutiva (Colunas: Prioridade | Analito/Queixa | Coleta Anterior | "
+        "Coleta Recente | Impacto Clínico).\n"
+        "   - **2. CORRELAÇÃO FISIOPATOLÓGICA DOS DESVIOS ENCONTRADOS:** Explicação técnica direta conectando "
+        "os exames alterados às queixas, medicamentos, hormônios, suplementos e rotina de treino do paciente.\n"
+        "   - **3. CONDUTA SUGERIDA, ESTRATÉGIA NUTRICIONAL (TACO) E SUPLEMENTAÇÃO:** Ajustes práticos e "
+        "individualizados para corrigir cada desvio apontado na Seção 1.\n"
+        "   - **4. EXAMES COMPLEMENTARES SUGERIDOS & RESSALVA LEGAL:** Solicitações pontuais para elucidação "
+        "diagnóstica e aviso legal padrão de apoio à decisão clínica.\n"
+        "5. Não use emojis Unicode; utilize rótulos textuais ([ALTO], [MEDIO], [ATENCAO])."
         f"{base_conhecimento}"
     )
 
@@ -113,8 +122,8 @@ def _montar_user_prompt(texto_exames: str, paciente_dados: dict[str, Any]) -> st
     bloco_historico = ""
     if laudo_anterior:
         bloco_historico = (
-            f"\n### HISTÓRICO ANTERIOR ({data_anterior}) ###\n"
-            f"{laudo_anterior[:3000]}\n"
+            f"\n### REGISTRO ANTERIOR NO PRONTUÁRIO ({data_anterior}) ###\n"
+            f"{laudo_anterior[:2500]}\n"
         )
 
     exames_compactados = _compactar_texto_exame(texto_exames)
@@ -127,7 +136,8 @@ def _montar_user_prompt(texto_exames: str, paciente_dados: dict[str, Any]) -> st
         f"{bloco_historico}\n"
         f"### EXAMES ANEXADOS ###\n"
         f"{exames_compactados[:26000]}\n\n"
-        "Elabore o Dossiê Clínico Completo cobrindo todas as 4 seções até a Ressalva Legal sem repetir tabelas."
+        "Gere o Dossiê Executivo focado exclusivamente nos desvios, riscos e condutas (Seções 1 a 4), "
+        "sem listar resultados normais."
     )
 
 
@@ -145,7 +155,7 @@ def _chamar_anthropic_sincrono(system_prompt: str, user_prompt: str) -> str:
         try:
             resposta = client.messages.create(
                 model=modelo,
-                max_tokens=6000,
+                max_tokens=4500,
                 system=system_prompt,
                 messages=[{"role": "user", "content": user_prompt}],
             )
