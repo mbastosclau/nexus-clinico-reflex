@@ -9,11 +9,29 @@ from .state import ClinicoState
 BG_DARK = "#090d16"
 BG_CARD = "#111827"
 BG_INPUT = "#0f172a"
-BORDER_SUBTLE = "#283548"
+BORDER_SUBTLE = "#334155"
 ACCENT_CYAN = "#06b6d4"
 TEXT_PRIMARY = "#f8fafc"
 TEXT_SECONDARY = "#cbd5e1"
 TEXT_MUTED = "#94a3b8"
+
+
+GLOBAL_DARK_CSS: dict[str, Any] = {
+    "color_scheme": "dark",
+    "input::placeholder, textarea::placeholder": {
+        "color": "#94a3b8 !important",
+        "opacity": "1 !important",
+    },
+    ".rt-SelectTrigger": {
+        "background_color": f"{BG_INPUT} !important",
+        "color": f"{TEXT_PRIMARY} !important",
+        "border": f"1px solid {BORDER_SUBTLE} !important",
+    },
+    ".rt-TextFieldInput, .rt-TextAreaInput": {
+        "background_color": f"{BG_INPUT} !important",
+        "color": f"{TEXT_PRIMARY} !important",
+    },
+}
 
 
 def estilo_campo_dark() -> dict[str, Any]:
@@ -22,7 +40,6 @@ def estilo_campo_dark() -> dict[str, Any]:
         "color": TEXT_PRIMARY,
         "border": f"1px solid {BORDER_SUBTLE}",
         "border_radius": "8px",
-        "_placeholder": {"color": "#64748b"},
     }
 
 
@@ -265,22 +282,38 @@ def sidebar_clinica() -> rx.Component:
             ),
             rx.divider(border_color=BORDER_SUBTLE),
             rx.text("PRONTUÁRIO DO PACIENTE", size="1", weight="bold", color=TEXT_MUTED),
-            rx.segmented_control.root(
-                rx.segmented_control.item(
+            # Alternador explícito de alto contraste (substitui segmented_control branco)
+            rx.hstack(
+                rx.button(
                     "Selecionar",
-                    value="Selecionar Existente",
+                    on_click=lambda: ClinicoState.set_modo_paciente("Selecionar Existente"),
+                    variant=rx.cond(
+                        ClinicoState.modo_paciente == "Selecionar Existente",
+                        "solid",
+                        "outline",
+                    ),
+                    color_scheme="cyan",
                     color=TEXT_PRIMARY,
+                    size="1",
+                    width="50%",
+                    cursor="pointer",
                 ),
-                rx.segmented_control.item(
+                rx.button(
                     "Novo Cadastro",
-                    value="Novo Paciente",
+                    on_click=lambda: ClinicoState.set_modo_paciente("Novo Paciente"),
+                    variant=rx.cond(
+                        ClinicoState.modo_paciente == "Novo Paciente",
+                        "solid",
+                        "outline",
+                    ),
+                    color_scheme="cyan",
                     color=TEXT_PRIMARY,
+                    size="1",
+                    width="50%",
+                    cursor="pointer",
                 ),
-                value=ClinicoState.modo_paciente,
-                on_change=ClinicoState.set_modo_paciente,
-                size="1",
+                spacing="2",
                 width="100%",
-                bg=BG_INPUT,
             ),
             rx.cond(
                 ClinicoState.modo_paciente == "Selecionar Existente",
@@ -313,7 +346,7 @@ def sidebar_clinica() -> rx.Component:
                 ),
                 rx.vstack(
                     rx.input(
-                        placeholder="Nome completo do paciente",
+                        placeholder="Digite o nome completo do paciente...",
                         value=ClinicoState.novo_nome_paciente,
                         on_change=ClinicoState.set_novo_nome_paciente,
                         width="100%",
@@ -449,7 +482,7 @@ def card_upload_exames() -> rx.Component:
                     on_click=ClinicoState.limpar_uploads,
                     variant="outline",
                     color_scheme="gray",
-                    color=TEXT_SECONDARY,
+                    color=TEXT_PRIMARY,
                     border_color=BORDER_SUBTLE,
                     size="1",
                     cursor="pointer",
@@ -1360,12 +1393,13 @@ def admin_page() -> rx.Component:
 
 
 app = rx.App(
+    style=GLOBAL_DARK_CSS,
     theme=rx.theme(
         appearance="dark",
         has_background=True,
         accent_color="cyan",
         gray_color="slate",
-    )
+    ),
 )
 app.add_page(index, route="/", title="Nexus Clínico | Inteligência Médica")
 app.add_page(
