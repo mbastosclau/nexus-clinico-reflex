@@ -4,13 +4,26 @@ from .state import ClinicoState
 
 
 # ==============================================================================
-# ESTILOS E PALETA CLÍNICA
+# PALETA CLÍNICA DARK DE ALTO CONTRASTE
 # ==============================================================================
 BG_DARK = "#090d16"
 BG_CARD = "#111827"
 BG_INPUT = "#0f172a"
-BORDER_SUBTLE = "#1e293b"
+BORDER_SUBTLE = "#283548"
 ACCENT_CYAN = "#06b6d4"
+TEXT_PRIMARY = "#f8fafc"
+TEXT_SECONDARY = "#cbd5e1"
+TEXT_MUTED = "#94a3b8"
+
+
+def estilo_campo_dark() -> dict[str, Any]:
+    return {
+        "bg": BG_INPUT,
+        "color": TEXT_PRIMARY,
+        "border": f"1px solid {BORDER_SUBTLE}",
+        "border_radius": "8px",
+        "_placeholder": {"color": "#64748b"},
+    }
 
 
 def badge_cota_sidebar() -> rx.Component:
@@ -21,13 +34,13 @@ def badge_cota_sidebar() -> rx.Component:
                     "Cota Mensal de Dossiês",
                     size="1",
                     weight="medium",
-                    color="#94a3b8",
+                    color=TEXT_SECONDARY,
                 ),
                 rx.spacer(),
                 rx.badge(
                     f"{ClinicoState.laudos_mes_atual} / {ClinicoState.cota_mensal_limite}",
                     color_scheme=ClinicoState.cor_barra_cota,
-                    variant="soft",
+                    variant="solid",
                     size="1",
                 ),
                 width="100%",
@@ -37,7 +50,7 @@ def badge_cota_sidebar() -> rx.Component:
                 value=ClinicoState.percentual_cota,
                 max=100,
                 color_scheme=ClinicoState.cor_barra_cota,
-                size="1",
+                size="2",
                 width="100%",
             ),
             spacing="2",
@@ -60,20 +73,30 @@ def tela_autenticacao() -> rx.Component:
             rx.vstack(
                 rx.hstack(
                     rx.icon("activity", size=28, color=ACCENT_CYAN),
-                    rx.heading("Nexus Clínico", size="6", color="white"),
+                    rx.heading("Nexus Clínico", size="6", color=TEXT_PRIMARY),
                     align="center",
                     spacing="2",
                 ),
                 rx.text(
                     "Inteligência Clínica, Hematologia, Bioquímica e Bioimpedância",
                     size="2",
-                    color="#94a3b8",
+                    color=TEXT_SECONDARY,
                     text_align="center",
                 ),
                 rx.tabs.root(
                     rx.tabs.list(
-                        rx.tabs.trigger("Entrar", value="login"),
-                        rx.tabs.trigger("Novo Profissional", value="registro"),
+                        rx.tabs.trigger(
+                            "Entrar",
+                            value="login",
+                            color=TEXT_PRIMARY,
+                            font_weight="600",
+                        ),
+                        rx.tabs.trigger(
+                            "Novo Profissional",
+                            value="registro",
+                            color=TEXT_PRIMARY,
+                            font_weight="600",
+                        ),
                         width="100%",
                     ),
                     rx.tabs.content(
@@ -85,6 +108,7 @@ def tela_autenticacao() -> rx.Component:
                                 type="email",
                                 size="3",
                                 width="100%",
+                                **estilo_campo_dark(),
                             ),
                             rx.input(
                                 placeholder="Senha",
@@ -93,6 +117,7 @@ def tela_autenticacao() -> rx.Component:
                                 type="password",
                                 size="3",
                                 width="100%",
+                                **estilo_campo_dark(),
                             ),
                             rx.button(
                                 rx.cond(
@@ -104,6 +129,7 @@ def tela_autenticacao() -> rx.Component:
                                 on_click=ClinicoState.fazer_login,
                                 disabled=ClinicoState.em_processamento,
                                 color_scheme="cyan",
+                                variant="solid",
                                 size="3",
                                 width="100%",
                                 cursor="pointer",
@@ -122,6 +148,7 @@ def tela_autenticacao() -> rx.Component:
                                 on_change=ClinicoState.set_nome_registro,
                                 size="3",
                                 width="100%",
+                                **estilo_campo_dark(),
                             ),
                             rx.input(
                                 placeholder="E-mail profissional",
@@ -130,6 +157,7 @@ def tela_autenticacao() -> rx.Component:
                                 type="email",
                                 size="3",
                                 width="100%",
+                                **estilo_campo_dark(),
                             ),
                             rx.input(
                                 placeholder="Senha (mínimo 6 caracteres)",
@@ -138,6 +166,7 @@ def tela_autenticacao() -> rx.Component:
                                 type="password",
                                 size="3",
                                 width="100%",
+                                **estilo_campo_dark(),
                             ),
                             rx.button(
                                 rx.cond(
@@ -149,6 +178,7 @@ def tela_autenticacao() -> rx.Component:
                                 on_click=ClinicoState.registrar_profissional,
                                 disabled=ClinicoState.em_processamento,
                                 color_scheme="teal",
+                                variant="solid",
                                 size="3",
                                 width="100%",
                                 cursor="pointer",
@@ -165,7 +195,7 @@ def tela_autenticacao() -> rx.Component:
                 rx.text(
                     "Ambiente protegido por criptografia e isolamento RLS (LGPD).",
                     size="1",
-                    color="#64748b",
+                    color=TEXT_MUTED,
                     text_align="center",
                 ),
                 spacing="4",
@@ -182,6 +212,7 @@ def tela_autenticacao() -> rx.Component:
         ),
         min_height="100vh",
         bg=BG_DARK,
+        color=TEXT_PRIMARY,
         padding="20px",
     )
 
@@ -195,11 +226,11 @@ def sidebar_clinica() -> rx.Component:
             rx.hstack(
                 rx.icon("activity", size=24, color=ACCENT_CYAN),
                 rx.vstack(
-                    rx.heading("Nexus Clínico", size="4", color="white"),
+                    rx.heading("Nexus Clínico", size="4", color=TEXT_PRIMARY),
                     rx.text(
                         ClinicoState.nome_profissional,
                         size="1",
-                        color="#94a3b8",
+                        color=TEXT_SECONDARY,
                         trim="both",
                     ),
                     spacing="0",
@@ -209,7 +240,7 @@ def sidebar_clinica() -> rx.Component:
                 rx.button(
                     rx.icon("log-out", size=15),
                     on_click=ClinicoState.logout,
-                    variant="ghost",
+                    variant="solid",
                     color_scheme="red",
                     size="1",
                     title="Encerrar sessão",
@@ -225,7 +256,7 @@ def sidebar_clinica() -> rx.Component:
                     rx.icon("shield-check", size=16),
                     "Painel Administrativo & TCC",
                     on_click=rx.redirect("/admin"),
-                    variant="soft",
+                    variant="solid",
                     color_scheme="amber",
                     size="2",
                     width="100%",
@@ -233,14 +264,23 @@ def sidebar_clinica() -> rx.Component:
                 ),
             ),
             rx.divider(border_color=BORDER_SUBTLE),
-            rx.text("PRONTUÁRIO DO PACIENTE", size="1", weight="bold", color="#64748b"),
+            rx.text("PRONTUÁRIO DO PACIENTE", size="1", weight="bold", color=TEXT_MUTED),
             rx.segmented_control.root(
-                rx.segmented_control.item("Selecionar", value="Selecionar Existente"),
-                rx.segmented_control.item("Novo Cadastro", value="Novo Paciente"),
+                rx.segmented_control.item(
+                    "Selecionar",
+                    value="Selecionar Existente",
+                    color=TEXT_PRIMARY,
+                ),
+                rx.segmented_control.item(
+                    "Novo Cadastro",
+                    value="Novo Paciente",
+                    color=TEXT_PRIMARY,
+                ),
                 value=ClinicoState.modo_paciente,
                 on_change=ClinicoState.set_modo_paciente,
                 size="1",
                 width="100%",
+                bg=BG_INPUT,
             ),
             rx.cond(
                 ClinicoState.modo_paciente == "Selecionar Existente",
@@ -251,6 +291,8 @@ def sidebar_clinica() -> rx.Component:
                         on_change=ClinicoState.set_paciente_ativo,
                         placeholder="Selecione um paciente...",
                         width="100%",
+                        color=TEXT_PRIMARY,
+                        bg=BG_INPUT,
                     ),
                     rx.cond(
                         ClinicoState.paciente_ativo != "",
@@ -258,8 +300,9 @@ def sidebar_clinica() -> rx.Component:
                             rx.icon("trash-2", size=14),
                             "Excluir Prontuário (LGPD)",
                             on_click=ClinicoState.excluir_paciente,
-                            variant="ghost",
+                            variant="outline",
                             color_scheme="red",
+                            color="#fca5a5",
                             size="1",
                             width="100%",
                             cursor="pointer",
@@ -274,12 +317,14 @@ def sidebar_clinica() -> rx.Component:
                         value=ClinicoState.novo_nome_paciente,
                         on_change=ClinicoState.set_novo_nome_paciente,
                         width="100%",
+                        **estilo_campo_dark(),
                     ),
                     rx.button(
                         rx.icon("user-plus", size=15),
                         "Cadastrar Paciente",
                         on_click=ClinicoState.confirmar_novo_paciente,
                         color_scheme="cyan",
+                        variant="solid",
                         size="2",
                         width="100%",
                         cursor="pointer",
@@ -289,24 +334,26 @@ def sidebar_clinica() -> rx.Component:
                 ),
             ),
             rx.divider(border_color=BORDER_SUBTLE),
-            rx.text("BIOMETRIA E CONTEXTO", size="1", weight="bold", color="#64748b"),
+            rx.text("BIOMETRIA E CONTEXTO", size="1", weight="bold", color=TEXT_MUTED),
             rx.hstack(
                 rx.vstack(
-                    rx.text("Idade", size="1", color="#94a3b8"),
+                    rx.text("Idade", size="1", color=TEXT_SECONDARY),
                     rx.input(
                         value=ClinicoState.idade_paciente,
                         on_change=ClinicoState.set_idade_paciente,
                         width="100%",
+                        **estilo_campo_dark(),
                     ),
                     spacing="1",
                     width="50%",
                 ),
                 rx.vstack(
-                    rx.text("Peso (kg)", size="1", color="#94a3b8"),
+                    rx.text("Peso (kg)", size="1", color=TEXT_SECONDARY),
                     rx.input(
                         value=ClinicoState.peso_paciente,
                         on_change=ClinicoState.set_peso_paciente,
                         width="100%",
+                        **estilo_campo_dark(),
                     ),
                     spacing="1",
                     width="50%",
@@ -315,18 +362,20 @@ def sidebar_clinica() -> rx.Component:
                 spacing="2",
             ),
             rx.vstack(
-                rx.text("Sexo Biológico", size="1", color="#94a3b8"),
+                rx.text("Sexo Biológico", size="1", color=TEXT_SECONDARY),
                 rx.select(
                     ["Masculino", "Feminino"],
                     value=ClinicoState.sexo_paciente,
                     on_change=ClinicoState.set_sexo_paciente,
                     width="100%",
+                    color=TEXT_PRIMARY,
+                    bg=BG_INPUT,
                 ),
                 spacing="1",
                 width="100%",
             ),
             rx.vstack(
-                rx.text("Nível de Atividade Física", size="1", color="#94a3b8"),
+                rx.text("Nível de Atividade Física", size="1", color=TEXT_SECONDARY),
                 rx.select(
                     [
                         "Sedentário",
@@ -337,12 +386,14 @@ def sidebar_clinica() -> rx.Component:
                     value=ClinicoState.atividade_fisica,
                     on_change=ClinicoState.set_atividade_fisica,
                     width="100%",
+                    color=TEXT_PRIMARY,
+                    bg=BG_INPUT,
                 ),
                 spacing="1",
                 width="100%",
             ),
             rx.vstack(
-                rx.text("Objetivo Clínico", size="1", color="#94a3b8"),
+                rx.text("Objetivo Clínico", size="1", color=TEXT_SECONDARY),
                 rx.select(
                     [
                         "Emagrecimento (Foco Clínico / Síndrome Metabólica)",
@@ -353,6 +404,8 @@ def sidebar_clinica() -> rx.Component:
                     value=ClinicoState.objetivo_paciente,
                     on_change=ClinicoState.set_objetivo_paciente,
                     width="100%",
+                    color=TEXT_PRIMARY,
+                    bg=BG_INPUT,
                 ),
                 spacing="1",
                 width="100%",
@@ -361,7 +414,7 @@ def sidebar_clinica() -> rx.Component:
                 rx.icon("save", size=15),
                 "Salvar Biometria",
                 on_click=ClinicoState.salvar_perfil_biometrico,
-                variant="soft",
+                variant="solid",
                 color_scheme="cyan",
                 size="2",
                 width="100%",
@@ -375,6 +428,7 @@ def sidebar_clinica() -> rx.Component:
         min_height="100vh",
         padding="20px",
         bg=BG_CARD,
+        color=TEXT_PRIMARY,
         border_right=f"1px solid {BORDER_SUBTLE}",
     )
 
@@ -387,14 +441,16 @@ def card_upload_exames() -> rx.Component:
         rx.vstack(
             rx.hstack(
                 rx.icon("file-scan", size=20, color=ACCENT_CYAN),
-                rx.heading("1. Importação de Exames (PDF)", size="4", color="white"),
+                rx.heading("1. Importação de Exames (PDF)", size="4", color=TEXT_PRIMARY),
                 rx.spacer(),
                 rx.button(
                     rx.icon("rotate-ccw", size=14),
                     "Limpar Anexos",
                     on_click=ClinicoState.limpar_uploads,
-                    variant="ghost",
+                    variant="outline",
                     color_scheme="gray",
+                    color=TEXT_SECONDARY,
+                    border_color=BORDER_SUBTLE,
                     size="1",
                     cursor="pointer",
                 ),
@@ -408,7 +464,7 @@ def card_upload_exames() -> rx.Component:
                             "Hematologia & Bioquímica (Sangue)",
                             size="2",
                             weight="bold",
-                            color="#e2e8f0",
+                            color=TEXT_PRIMARY,
                         ),
                         rx.upload(
                             rx.vstack(
@@ -416,7 +472,7 @@ def card_upload_exames() -> rx.Component:
                                 rx.text(
                                     "Arraste PDFs ou clique para selecionar",
                                     size="1",
-                                    color="#94a3b8",
+                                    color=TEXT_SECONDARY,
                                 ),
                                 align="center",
                                 spacing="1",
@@ -432,7 +488,7 @@ def card_upload_exames() -> rx.Component:
                         ),
                         rx.foreach(
                             rx.selected_files("up_sangue"),
-                            lambda f: rx.text(f"• {f}", size="1", color="#cbd5e1"),
+                            lambda f: rx.text(f"• {f}", size="1", color=TEXT_PRIMARY),
                         ),
                         rx.button(
                             "Confirmar Exames de Sangue",
@@ -441,14 +497,14 @@ def card_upload_exames() -> rx.Component:
                             ),
                             size="2",
                             color_scheme="cyan",
-                            variant="soft",
+                            variant="solid",
                             width="100%",
                             cursor="pointer",
                         ),
                         rx.foreach(
                             ClinicoState.arquivos_sangue,
                             lambda arq: rx.badge(
-                                f"✓ {arq}", color_scheme="green", variant="soft", size="1"
+                                f"✓ {arq}", color_scheme="green", variant="solid", size="1"
                             ),
                         ),
                         spacing="2",
@@ -465,7 +521,7 @@ def card_upload_exames() -> rx.Component:
                             "Bioimpedância / Composição Corporal",
                             size="2",
                             weight="bold",
-                            color="#e2e8f0",
+                            color=TEXT_PRIMARY,
                         ),
                         rx.upload(
                             rx.vstack(
@@ -473,7 +529,7 @@ def card_upload_exames() -> rx.Component:
                                 rx.text(
                                     "Arraste laudo InBody / Bioimpedância",
                                     size="1",
-                                    color="#94a3b8",
+                                    color=TEXT_SECONDARY,
                                 ),
                                 align="center",
                                 spacing="1",
@@ -489,7 +545,7 @@ def card_upload_exames() -> rx.Component:
                         ),
                         rx.foreach(
                             rx.selected_files("up_bio"),
-                            lambda f: rx.text(f"• {f}", size="1", color="#cbd5e1"),
+                            lambda f: rx.text(f"• {f}", size="1", color=TEXT_PRIMARY),
                         ),
                         rx.button(
                             "Confirmar Bioimpedância",
@@ -498,14 +554,14 @@ def card_upload_exames() -> rx.Component:
                             ),
                             size="2",
                             color_scheme="teal",
-                            variant="soft",
+                            variant="solid",
                             width="100%",
                             cursor="pointer",
                         ),
                         rx.foreach(
                             ClinicoState.arquivos_bio,
                             lambda arq: rx.badge(
-                                f"✓ {arq}", color_scheme="green", variant="soft", size="1"
+                                f"✓ {arq}", color_scheme="green", variant="solid", size="1"
                             ),
                         ),
                         spacing="2",
@@ -536,7 +592,7 @@ def card_configuracao_analise() -> rx.Component:
         rx.vstack(
             rx.hstack(
                 rx.icon("brain-circuit", size=20, color=ACCENT_CYAN),
-                rx.heading("2. Diretriz de Análise e Anamnese", size="4", color="white"),
+                rx.heading("2. Diretriz de Análise e Anamnese", size="4", color=TEXT_PRIMARY),
                 align="center",
                 spacing="2",
             ),
@@ -551,6 +607,8 @@ def card_configuracao_analise() -> rx.Component:
                 on_change=ClinicoState.set_modulo_analise,
                 size="3",
                 width="100%",
+                color=TEXT_PRIMARY,
+                bg=BG_INPUT,
             ),
             rx.text_area(
                 placeholder="Descreva queixas atuais, medicamentos em uso, suplementação ou observações clínicas relevantes...",
@@ -558,6 +616,7 @@ def card_configuracao_analise() -> rx.Component:
                 on_change=ClinicoState.set_contexto_clinico,
                 rows="3",
                 width="100%",
+                **estilo_campo_dark(),
             ),
             rx.button(
                 rx.cond(
@@ -573,6 +632,7 @@ def card_configuracao_analise() -> rx.Component:
                 on_click=ClinicoState.processar_laudo,
                 disabled=ClinicoState.em_processamento,
                 color_scheme="cyan",
+                variant="solid",
                 size="3",
                 width="100%",
                 cursor="pointer",
@@ -590,12 +650,12 @@ def card_configuracao_analise() -> rx.Component:
 
 def linha_comparativa_evolucao(item: dict[str, str]) -> rx.Component:
     return rx.table.row(
-        rx.table.cell(rx.text(item["marcador"], weight="bold", color="white")),
-        rx.table.cell(rx.text(item["unidade"], size="1", color="#94a3b8")),
-        rx.table.cell(rx.text(item["inicial"], size="2", color="#cbd5e1")),
-        rx.table.cell(rx.text(item["atual"], size="2", color="white", weight="medium")),
-        rx.table.cell(rx.badge(item["delta"], color_scheme="cyan", variant="soft")),
-        rx.table.cell(rx.badge(item["variacao_pct"], color_scheme="teal", variant="soft")),
+        rx.table.cell(rx.text(item["marcador"], weight="bold", color=TEXT_PRIMARY)),
+        rx.table.cell(rx.text(item["unidade"], size="1", color=TEXT_MUTED)),
+        rx.table.cell(rx.text(item["inicial"], size="2", color=TEXT_SECONDARY)),
+        rx.table.cell(rx.text(item["atual"], size="2", color=TEXT_PRIMARY, weight="medium")),
+        rx.table.cell(rx.badge(item["delta"], color_scheme="cyan", variant="solid")),
+        rx.table.cell(rx.badge(item["variacao_pct"], color_scheme="teal", variant="solid")),
     )
 
 
@@ -604,7 +664,6 @@ def painel_graficos_evolucao() -> rx.Component:
         ClinicoState.dados_grafico_evolucao.length() > 0,
         rx.vstack(
             rx.grid(
-                # Gráfico 1: Composição Corporal & Peso
                 rx.box(
                     rx.vstack(
                         rx.hstack(
@@ -613,7 +672,7 @@ def painel_graficos_evolucao() -> rx.Component:
                                 "Curva de Composição Corporal",
                                 weight="bold",
                                 size="3",
-                                color="white",
+                                color=TEXT_PRIMARY,
                             ),
                             align="center",
                             spacing="2",
@@ -637,9 +696,9 @@ def painel_graficos_evolucao() -> rx.Component:
                                 stroke="#22c55e",
                                 stroke_width=2,
                             ),
-                            rx.recharts.x_axis(data_key="data", stroke="#94a3b8"),
-                            rx.recharts.y_axis(stroke="#94a3b8"),
-                            rx.recharts.cartesian_grid(stroke_dasharray="3 3", stroke="#1e293b"),
+                            rx.recharts.x_axis(data_key="data", stroke=TEXT_SECONDARY),
+                            rx.recharts.y_axis(stroke=TEXT_SECONDARY),
+                            rx.recharts.cartesian_grid(stroke_dasharray="3 3", stroke=BORDER_SUBTLE),
                             rx.recharts.tooltip(),
                             rx.recharts.legend(),
                             data=ClinicoState.dados_grafico_evolucao,
@@ -654,7 +713,6 @@ def painel_graficos_evolucao() -> rx.Component:
                     bg=BG_CARD,
                     border=f"1px solid {BORDER_SUBTLE}",
                 ),
-                # Gráfico 2: Perfil Metabólico & Lipídico
                 rx.box(
                     rx.vstack(
                         rx.hstack(
@@ -663,7 +721,7 @@ def painel_graficos_evolucao() -> rx.Component:
                                 "Evolução Metabólica & Lipídica",
                                 weight="bold",
                                 size="3",
-                                color="white",
+                                color=TEXT_PRIMARY,
                             ),
                             align="center",
                             spacing="2",
@@ -693,9 +751,9 @@ def painel_graficos_evolucao() -> rx.Component:
                                 stroke="#8b5cf6",
                                 stroke_width=2,
                             ),
-                            rx.recharts.x_axis(data_key="data", stroke="#94a3b8"),
-                            rx.recharts.y_axis(stroke="#94a3b8"),
-                            rx.recharts.cartesian_grid(stroke_dasharray="3 3", stroke="#1e293b"),
+                            rx.recharts.x_axis(data_key="data", stroke=TEXT_SECONDARY),
+                            rx.recharts.y_axis(stroke=TEXT_SECONDARY),
+                            rx.recharts.cartesian_grid(stroke_dasharray="3 3", stroke=BORDER_SUBTLE),
                             rx.recharts.tooltip(),
                             rx.recharts.legend(),
                             data=ClinicoState.dados_grafico_evolucao,
@@ -714,7 +772,6 @@ def painel_graficos_evolucao() -> rx.Component:
                 spacing="4",
                 width="100%",
             ),
-            # Tabela Comparativa de Melhora (Delta e %)
             rx.cond(
                 ClinicoState.tabela_comparativa_evolucao.length() > 0,
                 rx.box(
@@ -725,7 +782,7 @@ def painel_graficos_evolucao() -> rx.Component:
                                 "Cruzamento Comparativo de Evolução (Primeira Coleta vs. Atual)",
                                 weight="bold",
                                 size="3",
-                                color="white",
+                                color=TEXT_PRIMARY,
                             ),
                             align="center",
                             spacing="2",
@@ -733,12 +790,12 @@ def painel_graficos_evolucao() -> rx.Component:
                         rx.table.root(
                             rx.table.header(
                                 rx.table.row(
-                                    rx.table.column_header_cell("Biomarcador / Métrica"),
-                                    rx.table.column_header_cell("Unidade"),
-                                    rx.table.column_header_cell("1ª Avaliação"),
-                                    rx.table.column_header_cell("Avaliação Atual"),
-                                    rx.table.column_header_cell("Variação (Δ)"),
-                                    rx.table.column_header_cell("Evolução (%)"),
+                                    rx.table.column_header_cell("Biomarcador / Métrica", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Unidade", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("1ª Avaliação", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Avaliação Atual", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Variação (Δ)", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Evolução (%)", color=TEXT_SECONDARY),
                                 )
                             ),
                             rx.table.body(
@@ -769,8 +826,8 @@ def item_historico(item: dict[str, str]) -> rx.Component:
     return rx.box(
         rx.vstack(
             rx.hstack(
-                rx.badge(item["data"], color_scheme="cyan", variant="soft"),
-                rx.text(item["modulo"], weight="bold", size="2", color="white"),
+                rx.badge(item["data"], color_scheme="cyan", variant="solid"),
+                rx.text(item["modulo"], weight="bold", size="2", color=TEXT_PRIMARY),
                 rx.spacer(),
                 rx.button(
                     rx.icon("download", size=14),
@@ -779,7 +836,7 @@ def item_historico(item: dict[str, str]) -> rx.Component:
                         item["laudo"], item["data"]
                     ),
                     size="1",
-                    variant="soft",
+                    variant="solid",
                     color_scheme="cyan",
                     cursor="pointer",
                 ),
@@ -793,6 +850,7 @@ def item_historico(item: dict[str, str]) -> rx.Component:
                 padding="12px",
                 border_radius="8px",
                 bg=BG_INPUT,
+                color=TEXT_PRIMARY,
                 width="100%",
             ),
             spacing="2",
@@ -813,7 +871,7 @@ def workspace_clinico() -> rx.Component:
             rx.vstack(
                 rx.hstack(
                     rx.vstack(
-                        rx.text("PACIENTE EM ATENDIMENTO", size="1", color="#64748b"),
+                        rx.text("PACIENTE EM ATENDIMENTO", size="1", color=TEXT_MUTED),
                         rx.heading(
                             rx.cond(
                                 ClinicoState.paciente_ativo != "",
@@ -821,7 +879,7 @@ def workspace_clinico() -> rx.Component:
                                 "Nenhum paciente selecionado",
                             ),
                             size="6",
-                            color="white",
+                            color=TEXT_PRIMARY,
                         ),
                         spacing="0",
                         align="start",
@@ -834,6 +892,7 @@ def workspace_clinico() -> rx.Component:
                             "Exportar Dossiê PDF",
                             on_click=ClinicoState.baixar_pdf,
                             color_scheme="green",
+                            variant="solid",
                             size="2",
                             cursor="pointer",
                         ),
@@ -847,9 +906,17 @@ def workspace_clinico() -> rx.Component:
                 ),
                 rx.tabs.root(
                     rx.tabs.list(
-                        rx.tabs.trigger("Nova Análise Clínica", value="analise"),
                         rx.tabs.trigger(
-                            "Gráficos & Histórico Longitudinal", value="historico"
+                            "Nova Análise Clínica",
+                            value="analise",
+                            color=TEXT_PRIMARY,
+                            font_weight="600",
+                        ),
+                        rx.tabs.trigger(
+                            "Gráficos & Histórico Longitudinal",
+                            value="historico",
+                            color=TEXT_PRIMARY,
+                            font_weight="600",
                         ),
                     ),
                     rx.tabs.content(
@@ -865,7 +932,7 @@ def workspace_clinico() -> rx.Component:
                                             rx.heading(
                                                 "Dossiê Clínico Gerado",
                                                 size="4",
-                                                color="white",
+                                                color=TEXT_PRIMARY,
                                             ),
                                             rx.spacer(),
                                             rx.button(
@@ -873,6 +940,7 @@ def workspace_clinico() -> rx.Component:
                                                 "Baixar PDF",
                                                 on_click=ClinicoState.baixar_pdf,
                                                 color_scheme="green",
+                                                variant="solid",
                                                 size="2",
                                                 cursor="pointer",
                                             ),
@@ -880,7 +948,11 @@ def workspace_clinico() -> rx.Component:
                                             align="center",
                                         ),
                                         rx.divider(border_color=BORDER_SUBTLE),
-                                        rx.markdown(ClinicoState.laudo_texto),
+                                        rx.box(
+                                            rx.markdown(ClinicoState.laudo_texto),
+                                            color=TEXT_PRIMARY,
+                                            width="100%",
+                                        ),
                                         spacing="3",
                                         width="100%",
                                     ),
@@ -909,7 +981,7 @@ def workspace_clinico() -> rx.Component:
                                 rx.center(
                                     rx.text(
                                         "Nenhum registro clínico encontrado para este paciente.",
-                                        color="#64748b",
+                                        color=TEXT_MUTED,
                                         size="2",
                                     ),
                                     padding="40px",
@@ -934,9 +1006,12 @@ def workspace_clinico() -> rx.Component:
             padding="24px",
             min_height="100vh",
             bg=BG_DARK,
+            color=TEXT_PRIMARY,
         ),
         width="100%",
         min_height="100vh",
+        bg=BG_DARK,
+        color=TEXT_PRIMARY,
     )
 
 
@@ -955,8 +1030,8 @@ def kpi_admin(titulo: str, valor: int, icone: str, cor: str) -> rx.Component:
     return rx.box(
         rx.hstack(
             rx.vstack(
-                rx.text(titulo, size="2", color="#94a3b8"),
-                rx.heading(valor, size="7", color="white"),
+                rx.text(titulo, size="2", color=TEXT_SECONDARY),
+                rx.heading(valor, size="7", color=TEXT_PRIMARY),
                 spacing="1",
                 align="start",
             ),
@@ -975,38 +1050,38 @@ def kpi_admin(titulo: str, valor: int, icone: str, cor: str) -> rx.Component:
 
 def linha_profissional(prof: dict[str, str]) -> rx.Component:
     return rx.table.row(
-        rx.table.cell(rx.text(prof["nome"], weight="bold", color="white")),
-        rx.table.cell(rx.text(prof["email"], color="#cbd5e1")),
-        rx.table.cell(rx.text(prof["criado_em"], color="#94a3b8")),
-        rx.table.cell(rx.text(prof["ultimo_acesso"], color="#94a3b8")),
-        rx.table.cell(rx.badge(prof["total_pacientes"], color_scheme="cyan")),
-        rx.table.cell(rx.badge(prof["total_laudos"], color_scheme="green")),
+        rx.table.cell(rx.text(prof["nome"], weight="bold", color=TEXT_PRIMARY)),
+        rx.table.cell(rx.text(prof["email"], color=TEXT_SECONDARY)),
+        rx.table.cell(rx.text(prof["criado_em"], color=TEXT_MUTED)),
+        rx.table.cell(rx.text(prof["ultimo_acesso"], color=TEXT_MUTED)),
+        rx.table.cell(rx.badge(prof["total_pacientes"], color_scheme="cyan", variant="solid")),
+        rx.table.cell(rx.badge(prof["total_laudos"], color_scheme="green", variant="solid")),
     )
 
 
 def linha_paciente_admin(pac: dict[str, str]) -> rx.Component:
     return rx.table.row(
-        rx.table.cell(rx.text(pac["nome"], weight="bold", color="white")),
-        rx.table.cell(rx.text(pac["profissional"], color="#cbd5e1")),
-        rx.table.cell(rx.badge(pac["total_laudos"], color_scheme="teal")),
+        rx.table.cell(rx.text(pac["nome"], weight="bold", color=TEXT_PRIMARY)),
+        rx.table.cell(rx.text(pac["profissional"], color=TEXT_SECONDARY)),
+        rx.table.cell(rx.badge(pac["total_laudos"], color_scheme="teal", variant="solid")),
     )
 
 
 def linha_log_acesso(log: dict[str, str]) -> rx.Component:
     return rx.table.row(
-        rx.table.cell(rx.text(log["data"], size="1", color="#94a3b8")),
-        rx.table.cell(rx.text(log["email"], size="2", color="white")),
-        rx.table.cell(rx.badge(log["acao"], color_scheme="amber", variant="soft")),
-        rx.table.cell(rx.text(log["detalhes"], size="2", color="#cbd5e1")),
+        rx.table.cell(rx.text(log["data"], size="1", color=TEXT_MUTED)),
+        rx.table.cell(rx.text(log["email"], size="2", color=TEXT_PRIMARY)),
+        rx.table.cell(rx.badge(log["acao"], color_scheme="amber", variant="solid")),
+        rx.table.cell(rx.text(log["detalhes"], size="2", color=TEXT_SECONDARY)),
     )
 
 
 def linha_laudo_admin(item: dict[str, str]) -> rx.Component:
     return rx.table.row(
-        rx.table.cell(rx.text(item["data"], size="1", color="#94a3b8")),
-        rx.table.cell(rx.text(item["profissional"], size="2", color="#cbd5e1")),
-        rx.table.cell(rx.text(item["paciente"], weight="bold", color="white")),
-        rx.table.cell(rx.badge(item["modulo"], color_scheme="cyan", variant="soft")),
+        rx.table.cell(rx.text(item["data"], size="1", color=TEXT_MUTED)),
+        rx.table.cell(rx.text(item["profissional"], size="2", color=TEXT_SECONDARY)),
+        rx.table.cell(rx.text(item["paciente"], weight="bold", color=TEXT_PRIMARY)),
+        rx.table.cell(rx.badge(item["modulo"], color_scheme="cyan", variant="solid")),
         rx.table.cell(
             rx.hstack(
                 rx.button(
@@ -1016,7 +1091,7 @@ def linha_laudo_admin(item: dict[str, str]) -> rx.Component:
                         f"{item['paciente']} ({item['data']})", item["laudo"]
                     ),
                     size="1",
-                    variant="soft",
+                    variant="solid",
                     color_scheme="cyan",
                     cursor="pointer",
                 ),
@@ -1027,7 +1102,7 @@ def linha_laudo_admin(item: dict[str, str]) -> rx.Component:
                         item["laudo"], item["paciente"], item["data"]
                     ),
                     size="1",
-                    variant="soft",
+                    variant="solid",
                     color_scheme="green",
                     cursor="pointer",
                 ),
@@ -1047,12 +1122,12 @@ def admin_page() -> rx.Component:
                         rx.heading(
                             "Governança, Pesquisa & Auditoria — Nexus Clínico",
                             size="6",
-                            color="white",
+                            color=TEXT_PRIMARY,
                         ),
                         rx.text(
                             "Acesso total para pesquisa científica (TCC/Artigos), auditoria LGPD e exportação de dados",
                             size="2",
-                            color="#94a3b8",
+                            color=TEXT_SECONDARY,
                         ),
                         spacing="0",
                         align="start",
@@ -1067,6 +1142,7 @@ def admin_page() -> rx.Component:
                         "Exportar CSV (TCC / Artigos)",
                         on_click=ClinicoState.exportar_csv_pesquisa,
                         color_scheme="green",
+                        variant="solid",
                         cursor="pointer",
                     ),
                     rx.button(
@@ -1074,7 +1150,7 @@ def admin_page() -> rx.Component:
                         "Atualizar",
                         on_click=ClinicoState.carregar_dados_admin,
                         loading=ClinicoState.admin_carregando,
-                        variant="soft",
+                        variant="solid",
                         color_scheme="amber",
                         cursor="pointer",
                     ),
@@ -1084,6 +1160,8 @@ def admin_page() -> rx.Component:
                         on_click=rx.redirect("/"),
                         variant="outline",
                         color_scheme="gray",
+                        color=TEXT_PRIMARY,
+                        border_color=BORDER_SUBTLE,
                         cursor="pointer",
                     ),
                     spacing="2",
@@ -1120,22 +1198,22 @@ def admin_page() -> rx.Component:
             ),
             rx.tabs.root(
                 rx.tabs.list(
-                    rx.tabs.trigger("Profissionais", value="profissionais"),
-                    rx.tabs.trigger("Todos os Pacientes", value="pacientes"),
-                    rx.tabs.trigger("Todos os Laudos Emitidos", value="laudos"),
-                    rx.tabs.trigger("Auditoria LGPD (logs_acesso)", value="logs"),
+                    rx.tabs.trigger("Profissionais", value="profissionais", color=TEXT_PRIMARY, font_weight="600"),
+                    rx.tabs.trigger("Todos os Pacientes", value="pacientes", color=TEXT_PRIMARY, font_weight="600"),
+                    rx.tabs.trigger("Todos os Laudos Emitidos", value="laudos", color=TEXT_PRIMARY, font_weight="600"),
+                    rx.tabs.trigger("Auditoria LGPD (logs_acesso)", value="logs", color=TEXT_PRIMARY, font_weight="600"),
                 ),
                 rx.tabs.content(
                     rx.box(
                         rx.table.root(
                             rx.table.header(
                                 rx.table.row(
-                                    rx.table.column_header_cell("Profissional"),
-                                    rx.table.column_header_cell("E-mail"),
-                                    rx.table.column_header_cell("Cadastro"),
-                                    rx.table.column_header_cell("Último Acesso"),
-                                    rx.table.column_header_cell("Pacientes"),
-                                    rx.table.column_header_cell("Laudos"),
+                                    rx.table.column_header_cell("Profissional", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("E-mail", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Cadastro", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Último Acesso", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Pacientes", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Laudos", color=TEXT_SECONDARY),
                                 )
                             ),
                             rx.table.body(
@@ -1159,9 +1237,9 @@ def admin_page() -> rx.Component:
                         rx.table.root(
                             rx.table.header(
                                 rx.table.row(
-                                    rx.table.column_header_cell("Paciente"),
-                                    rx.table.column_header_cell("Profissional Responsável"),
-                                    rx.table.column_header_cell("Laudos Gerados"),
+                                    rx.table.column_header_cell("Paciente", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Profissional Responsável", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Laudos Gerados", color=TEXT_SECONDARY),
                                 )
                             ),
                             rx.table.body(
@@ -1185,11 +1263,11 @@ def admin_page() -> rx.Component:
                         rx.table.root(
                             rx.table.header(
                                 rx.table.row(
-                                    rx.table.column_header_cell("Data"),
-                                    rx.table.column_header_cell("Profissional"),
-                                    rx.table.column_header_cell("Paciente"),
-                                    rx.table.column_header_cell("Módulo"),
-                                    rx.table.column_header_cell("Ações"),
+                                    rx.table.column_header_cell("Data", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Profissional", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Paciente", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Módulo", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Ações", color=TEXT_SECONDARY),
                                 )
                             ),
                             rx.table.body(
@@ -1213,10 +1291,10 @@ def admin_page() -> rx.Component:
                         rx.table.root(
                             rx.table.header(
                                 rx.table.row(
-                                    rx.table.column_header_cell("Data / Hora (UTC)"),
-                                    rx.table.column_header_cell("Usuário"),
-                                    rx.table.column_header_cell("Evento"),
-                                    rx.table.column_header_cell("Detalhes"),
+                                    rx.table.column_header_cell("Data / Hora (UTC)", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Usuário", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Evento", color=TEXT_SECONDARY),
+                                    rx.table.column_header_cell("Detalhes", color=TEXT_SECONDARY),
                                 )
                             ),
                             rx.table.body(
@@ -1240,7 +1318,7 @@ def admin_page() -> rx.Component:
             ),
             rx.dialog.root(
                 rx.dialog.content(
-                    rx.dialog.title(ClinicoState.admin_laudo_titulo),
+                    rx.dialog.title(ClinicoState.admin_laudo_titulo, color=TEXT_PRIMARY),
                     rx.box(
                         rx.markdown(ClinicoState.admin_laudo_selecionado),
                         max_height="65vh",
@@ -1248,6 +1326,7 @@ def admin_page() -> rx.Component:
                         padding="16px",
                         border_radius="8px",
                         bg=BG_INPUT,
+                        color=TEXT_PRIMARY,
                     ),
                     rx.flex(
                         rx.dialog.close(
@@ -1255,6 +1334,7 @@ def admin_page() -> rx.Component:
                                 "Fechar",
                                 on_click=ClinicoState.fechar_modal_laudo_admin,
                                 color_scheme="gray",
+                                variant="solid",
                                 cursor="pointer",
                             )
                         ),
@@ -1262,6 +1342,8 @@ def admin_page() -> rx.Component:
                         margin_top="16px",
                     ),
                     max_width="800px",
+                    bg=BG_CARD,
+                    color=TEXT_PRIMARY,
                 ),
                 open=ClinicoState.admin_laudo_selecionado != "",
             ),
@@ -1273,6 +1355,7 @@ def admin_page() -> rx.Component:
         min_height="100vh",
         padding="24px",
         bg=BG_DARK,
+        color=TEXT_PRIMARY,
     )
 
 
@@ -1281,6 +1364,7 @@ app = rx.App(
         appearance="dark",
         has_background=True,
         accent_color="cyan",
+        gray_color="slate",
     )
 )
 app.add_page(index, route="/", title="Nexus Clínico | Inteligência Médica")
