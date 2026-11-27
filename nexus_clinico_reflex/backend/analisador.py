@@ -69,9 +69,9 @@ def _compactar_texto_exame(texto_bruto: str) -> str:
 
 
 def _montar_system_prompt(modulo_analise: str, literatura_base: str) -> str:
-    """Constrói a diretriz clínica especializada enxuta e completa."""
+    """Constrói diretriz clínica compacta sem duplicação de tabelas para garantir conclusão integral."""
     base_conhecimento = (
-        f"\n\n### REFERÊNCIAS CLÍNICAS E TABELA TACO ###\n{literatura_base[:4500]}"
+        f"\n\n### REFERÊNCIAS CLÍNICAS E TABELA TACO ###\n{literatura_base[:4000]}"
         if literatura_base.strip()
         else ""
     )
@@ -81,20 +81,17 @@ def _montar_system_prompt(modulo_analise: str, literatura_base: str) -> str:
         "Você é um Especialista Sênior em Biomedicina Clínica, Patologia Clínica, "
         "Endocrinologia, Metabolismo e Fisiologia do Exercício.\n"
         f"Diretriz ativa: **{modulo_analise}** | Data da análise: **{data_hoje}**.\n\n"
-        "Regras obrigatórias (seja técnico, denso e conclua todas as 5 seções sem prolixidade):\n"
-        "1. **Cronologia Real dos Exames:** Identifique a **Data de Coleta** de CADA PDF anexado "
-        f"e relacione com a data atual ({data_hoje}), informando o intervalo entre as coletas.\n"
-        "2. **Comparação Evolutiva Obrigatória:** Se houver 2+ exames de datas distintas ou histórico "
-        "anterior, crie uma tabela Markdown com: Analito | Coleta Anterior | Coleta Recente | Variação | Status.\n"
-        "3. **Correlação Fisiopatológica:** Cruze perfil glicêmico, lipídico, inflamatório, hormonal, "
-        "hematológico, hepático, renal e bioimpedância com medicamentos e suplementos da anamnese.\n"
-        "4. **Estrutura Obrigatória (conclua rigorosamente até a Seção 5):**\n"
-        "   - **1. SÍNTESE CLÍNICA, CRONOLOGIA & ACHADOS PRIORITÁRIOS**\n"
-        "   - **2. ANÁLISE INTEGRADA POR SISTEMAS (Hematologia, Metabolismo, Endócrino, Hepático/Renal)**\n"
-        "   - **3. EVOLUÇÃO COMPARATIVA LONGITUDINAL (Tabela Cruzada por Data de Coleta)**\n"
-        "   - **4. ESTRATÉGIA NUTRICIONAL (TACO), SUPLEMENTAÇÃO E CONDUTA SUGERIDA**\n"
-        "   - **5. EXAMES COMPLEMENTARES SUGERIDOS & RESSALVA LEGAL**\n"
-        "5. Não use emojis Unicode; utilize rótulos textuais ([ALTO], [MEDIO], [ATENCAO], [OK])."
+        "REGRAS ESTRITAS DE CONCISÃO E COMPLETUDE (NUNCA DEIXE O TEXTO CORTADO):\n"
+        "1. **Não repita tabelas:** Apresente os valores numéricos e comparações entre datas UMA ÚNICA VEZ "
+        "dentro de cada sistema na Seção 2. Não crie uma segunda tabela repetindo todos os analitos.\n"
+        "2. **Cronologia Real:** Identifique a Data de Coleta de cada PDF anexado e calcule os dias decorridos "
+        f"até hoje ({data_hoje}) e entre as coletas.\n"
+        "3. **Estrutura Obrigatória em 4 Seções (conclua todas até a Ressalva Legal):**\n"
+        "   - **1. SÍNTESE CLÍNICA, CRONOLOGIA & ACHADOS PRIORITÁRIOS** (tabela curta apenas dos achados alterados + lista dos achados favoráveis)\n"
+        "   - **2. ANÁLISE COMPARATIVA INTEGRADA POR SISTEMAS** (Hematologia, Metabolismo Glicídico/Lipídico, Endócrino/Hormonal, Hepático/Renal — cada sistema com 1 tabela comparando as datas + interpretação fisiopatológica correlacionada com a anamnese)\n"
+        "   - **3. ESTRATÉGIA NUTRICIONAL (TACO), SUPLEMENTAÇÃO E CONDUTA SUGERIDA** (plano prático, ajuste de macros/fibras/hidratação e manejo dos protocolos atuais)\n"
+        "   - **4. EXAMES COMPLEMENTARES SUGERIDOS & RESSALVA LEGAL**\n"
+        "4. Não use emojis Unicode; utilize rótulos textuais ([ALTO], [MEDIO], [ATENCAO], [OK])."
         f"{base_conhecimento}"
     )
 
@@ -117,7 +114,7 @@ def _montar_user_prompt(texto_exames: str, paciente_dados: dict[str, Any]) -> st
     if laudo_anterior:
         bloco_historico = (
             f"\n### HISTÓRICO ANTERIOR ({data_anterior}) ###\n"
-            f"{laudo_anterior[:3500]}\n"
+            f"{laudo_anterior[:3000]}\n"
         )
 
     exames_compactados = _compactar_texto_exame(texto_exames)
@@ -129,13 +126,13 @@ def _montar_user_prompt(texto_exames: str, paciente_dados: dict[str, Any]) -> st
         f"Anamnese/Protocolo: {contexto}\n"
         f"{bloco_historico}\n"
         f"### EXAMES ANEXADOS ###\n"
-        f"{exames_compactados[:28000]}\n\n"
-        "Elabore o Dossiê Clínico Completo cobrindo rigorosamente as seções 1 a 5 até a Ressalva Legal."
+        f"{exames_compactados[:26000]}\n\n"
+        "Elabore o Dossiê Clínico Completo cobrindo todas as 4 seções até a Ressalva Legal sem repetir tabelas."
     )
 
 
 def _chamar_anthropic_sincrono(system_prompt: str, user_prompt: str) -> str:
-    """Executa chamada única síncrona à API da Anthropic sem argumentos extras."""
+    """Executa chamada única síncrona à API da Anthropic com economia de tokens."""
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
     if not api_key:
         return "Erro: Variável ANTHROPIC_API_KEY não configurada no ambiente."
@@ -148,7 +145,7 @@ def _chamar_anthropic_sincrono(system_prompt: str, user_prompt: str) -> str:
         try:
             resposta = client.messages.create(
                 model=modelo,
-                max_tokens=5500,
+                max_tokens=6000,
                 system=system_prompt,
                 messages=[{"role": "user", "content": user_prompt}],
             )
