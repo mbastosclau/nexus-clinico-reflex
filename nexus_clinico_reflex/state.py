@@ -29,6 +29,7 @@ COTA_MENSAL_PADRAO: int = int(os.getenv("COTA_MENSAL_LAUDOS", "50"))
 # ==============================================================================
 _CACHE_LITERATURA: dict[str, Any] = {"texto": "", "expira_em": 0.0}
 _TTL_LITERATURA_SEGUNDOS: int = 3600  # 1 hora
+_CARREGAR_BASE_ORIGINAL = conhecimento.carregar_base_conhecimento
 
 
 def obter_literatura_com_cache() -> str:
@@ -37,7 +38,7 @@ def obter_literatura_com_cache() -> str:
     if _CACHE_LITERATURA["texto"] and agora < _CACHE_LITERATURA["expira_em"]:
         return _CACHE_LITERATURA["texto"]
 
-    texto_carregado = conhecimento.carregar_base_conhecimento()
+    texto_carregado = _CARREGAR_BASE_ORIGINAL()
     _CACHE_LITERATURA["texto"] = texto_carregado
     _CACHE_LITERATURA["expira_em"] = agora + _TTL_LITERATURA_SEGUNDOS
     return texto_carregado
