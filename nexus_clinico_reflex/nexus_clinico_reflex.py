@@ -1,317 +1,1061 @@
 import reflex as rx
 from .state import ClinicoState
 
-def tela_login() -> rx.Component:
-    return rx.center(
+
+# ==============================================================================
+# ESTILOS E PALETA CLÍNICA
+# ==============================================================================
+BG_DARK = "#090d16"
+BG_CARD = "#111827"
+BG_INPUT = "#0f172a"
+BORDER_SUBTLE = "#1e293b"
+ACCENT_CYAN = "#06b6d4"
+
+
+def badge_cota_sidebar() -> rx.Component:
+    return rx.box(
         rx.vstack(
             rx.hstack(
-                rx.text("🧬", size="8"),
-                rx.heading("Nexus Clínico", size="8", color="#38bdf8", weight="bold"),
-                align_items="center", justify="center", width="100%"
-            ),
-            rx.text("Plataforma Comercial SaaS 🔗", size="4", color="#94a3b8", text_align="center", width="100%", margin_bottom="4"),
-            
-            rx.tabs.root(
-                rx.tabs.list(
-                    rx.tabs.trigger("🔐 Entrar no Sistema", value="login", color="#e2e8f0"),
-                    rx.tabs.trigger("📝 Criar Conta", value="registro", color="#e2e8f0"),
-                    width="100%", justify_content="center"
+                rx.text(
+                    "Cota Mensal de Dossiês",
+                    size="1",
+                    weight="medium",
+                    color="#94a3b8",
                 ),
-                rx.tabs.content(
-                    rx.vstack(
-                        rx.text("E-mail Profissional:", color="#f8fafc", weight="bold"),
-                        rx.input(
-                            placeholder="seu@email.com", 
-                            on_change=ClinicoState.set_email_login, 
-                            width="100%", size="3", 
-                            background_color="white", color="#0f172a", border_radius="8px"
-                        ),
-                        rx.text("Senha:", color="#f8fafc", weight="bold", margin_top="2"),
-                        rx.input(
-                            placeholder="••••••••", type="password", 
-                            on_change=ClinicoState.set_senha_login, 
-                            width="100%", size="3", 
-                            background_color="white", color="#0f172a", border_radius="8px"
-                        ),
-                        rx.button("Acessar Plataforma", on_click=ClinicoState.fazer_login, width="100%", size="3", background_color="#38bdf8", color="#0f172a", weight="bold", margin_top="4"),
-                        width="100%", align_items="start"
-                    ),
-                    value="login", padding_top="5"
-                ),
-                rx.tabs.content(
-                    rx.vstack(
-                        rx.text("Nome Completo:", color="#f8fafc", weight="bold"),
-                        rx.input(on_change=ClinicoState.set_nome_registro, width="100%", size="3", background_color="white", color="#0f172a", border_radius="8px"),
-                        rx.text("E-mail de Trabalho:", color="#f8fafc", weight="bold", margin_top="2"),
-                        rx.input(on_change=ClinicoState.set_email_login, width="100%", size="3", background_color="white", color="#0f172a", border_radius="8px"),
-                        rx.text("Senha (mín. 6 dígitos):", color="#f8fafc", weight="bold", margin_top="2"),
-                        rx.input(type="password", on_change=ClinicoState.set_senha_login, width="100%", size="3", background_color="white", color="#0f172a", border_radius="8px"),
-                        rx.button("Registrar Profissional", on_click=ClinicoState.registrar_profissional, width="100%", size="3", background_color="#10b981", color="white", weight="bold", margin_top="4"),
-                        width="100%", align_items="start"
-                    ),
-                    value="registro", padding_top="5"
-                ),
-                default_value="login",
-                width="100%"
-            ),
-            width=["90%", "450px"],
-            padding="8",
-            background_color="#1e293b",
-            border_radius="16px",
-            border="1px solid #334155",
-            box_shadow="0 10px 40px -10px rgba(0,0,0,0.7)"
-        ),
-        width="100vw", height="100vh", background_color="#0f172a"
-    )
-
-def menu_lateral() -> rx.Component:
-    return rx.vstack(
-        rx.heading("👥 Gestão de Pacientes", size="5", color="white", margin_bottom="4"),
-        
-        rx.radio(
-            ["Selecionar Existente", "Novo Paciente"], 
-            value=ClinicoState.modo_paciente, 
-            on_change=ClinicoState.set_modo_paciente,
-            color="white", margin_bottom="4"
-        ),
-        
-        rx.cond(
-            ClinicoState.modo_paciente == "Selecionar Existente",
-            rx.vstack(
-                rx.text("Escolha o Paciente:", color="#94a3b8"),
-                rx.select(ClinicoState.lista_pacientes, value=ClinicoState.paciente_ativo, on_change=ClinicoState.set_paciente_ativo, width="100%"),
-                align_items="start", width="100%"
-            ),
-            rx.vstack(
-                rx.text("Nome do Novo Paciente:", color="#94a3b8"),
-                rx.input(on_change=ClinicoState.set_novo_nome_paciente, width="100%", placeholder="Ex: João Silva"),
-                rx.button("Criar Paciente", on_click=ClinicoState.confirmar_novo_paciente, width="100%", background_color="#38bdf8", color="#0f172a"),
-                align_items="start", width="100%"
-            )
-        ),
-        
-        rx.divider(margin_y="6"),
-        rx.heading("⚙️ Gestão de Dados", size="4", color="white", margin_bottom="4"),
-        
-        rx.cond(
-            ClinicoState.paciente_ativo != "",
-            rx.box(
-                rx.text("⚠️ Zona de Perigo", color="#ef4444", weight="bold", margin_bottom="2"),
-                rx.text("Apagar Paciente apagará todo o histórico e laudos.", size="1", color="#94a3b8", margin_bottom="2"),
-                rx.button("🚨 Excluir Paciente", on_click=ClinicoState.excluir_paciente, width="100%", background_color="#7f1d1d", color="white"),
-                border="1px solid #7f1d1d", padding="4", border_radius="8px", width="100%"
-            ),
-            rx.text("")
-        ),
-        
-        width="300px", height="100vh", background_color="#1e293b", padding="6", align_items="start"
-    )
-
-def dashboard_principal() -> rx.Component:
-    return rx.hstack(
-        menu_lateral(),
-        rx.vstack(
-            rx.hstack(
-                rx.heading("🧬 Nova Análise Laboratorial", size="7", color="#1e3a8a"),
                 rx.spacer(),
-                rx.button("🚪 Sair", on_click=ClinicoState.logout, color_scheme="red", variant="ghost"),
-                width="100%", margin_bottom="6"
+                rx.badge(
+                    f"{ClinicoState.laudos_mes_atual} / {ClinicoState.cota_mensal_limite}",
+                    color_scheme=ClinicoState.cor_barra_cota,
+                    variant="soft",
+                    size="1",
+                ),
+                width="100%",
+                align="center",
             ),
-            
-            rx.cond(
-                ClinicoState.paciente_ativo == "",
-                rx.callout("👈 Selecione ou crie um paciente no menu lateral para iniciar.", icon="info", color_scheme="blue", width="100%"),
-                rx.vstack(
-                    rx.text(f"Paciente Ativo: {ClinicoState.paciente_ativo}", size="5", weight="bold", color="#0369a1"),
-                    
-                    # BIOMETRIA COMPLETA
-                    rx.card(
-                        rx.vstack(
-                            rx.heading("1. Perfil Biométrico e Objetivo", size="4", color="#334155"),
-                            rx.hstack(
-                                rx.box(rx.text("Idade"), rx.input(value=ClinicoState.idade_paciente, on_change=ClinicoState.set_idade_paciente)),
-                                rx.box(rx.text("Sexo"), rx.select(["Masculino", "Feminino"], value=ClinicoState.sexo_paciente, on_change=ClinicoState.set_sexo_paciente)),
-                                rx.box(rx.text("Peso (kg)"), rx.input(value=ClinicoState.peso_paciente, on_change=ClinicoState.set_peso_paciente)),
-                                rx.box(
-                                    rx.text("Objetivo Clínico/Esportivo"), 
-                                    rx.select([
-                                        "Emagrecimento (Foco Clínico / Síndrome Metabólica)", 
-                                        "Manutenção / Saúde Geral", 
-                                        "Hipertrofia Estrita (Ganho de Massa Magra)", 
-                                        "Performance Atlética de Elite"
-                                    ], value=ClinicoState.objetivo_paciente, on_change=ClinicoState.set_objetivo_paciente)
-                                ),
-                                width="100%"
-                            ),
-                            rx.hstack(
-                                rx.box(
-                                    rx.text("Treino/Atividade"), 
-                                    rx.select([
-                                        "Sedentário", 
-                                        "Leve (1-2x sem)", 
-                                        "Moderado (Musculação 3-4x)", 
-                                        "Intenso (Musculação 5-6x)", 
-                                        "Atleta de Elite"
-                                    ], value=ClinicoState.atividade_fisica, on_change=ClinicoState.set_atividade_fisica), 
-                                    width="50%"
-                                ),
-                                rx.box(
-                                    rx.text("Módulo Clínico de Análise"), 
-                                    rx.select([
-                                        "Fisiologia do Esporte e Alta Performance",
-                                        "Performance, Emagrecimento e Endocrinologia",
-                                        "Microbiologia (Cultura e Antibiograma)",
-                                        "Painel Completo (Bioquímica + Hematologia)",
-                                        "Imunologia (Sorologias Básicas)",
-                                        "Imunologia - Autoimunidade",
-                                        "Imunologia - Alergias (IgE Específicas)",
-                                        "Imunologia - Marcadores Tumorais",
-                                        "Imunologia - Toxoplasmose",
-                                        "Imunologia - COVID-19"
-                                    ], value=ClinicoState.modulo_analise, on_change=ClinicoState.set_modulo_analise), 
-                                    width="50%"
-                                ),
-                                width="100%"
-                            ),
-                            rx.button("💾 Salvar Perfil (Sem Exame)", on_click=ClinicoState.salvar_perfil_biometrico, color_scheme="gray", variant="outline", margin_top="2"),
-                            rx.box(
-                                rx.text("Anamnese / Histórico Clínico", weight="bold", size="2"),
-                                rx.text_area(
-                                    placeholder="Descreva doenças de base (Diabetes, Hipertensão, etc), medicamentos em uso contínuo, queixas atuais, histórico familiar e qualquer dado relevante para o cruzamento da IA...", 
-                                    value=ClinicoState.contexto_clinico, 
-                                    on_change=ClinicoState.set_contexto_clinico, 
-                                    width="100%", 
-                                    rows="5"
-                                ), 
-                                width="100%", margin_top="2"
-                            ),
-                            width="100%", align_items="start"
-                        ),
-                        width="100%", padding="5", margin_bottom="4"
+            rx.progress(
+                value=ClinicoState.percentual_cota,
+                max=100,
+                color_scheme=ClinicoState.cor_barra_cota,
+                size="1",
+                width="100%",
+            ),
+            spacing="2",
+            width="100%",
+        ),
+        padding="12px",
+        border_radius="10px",
+        bg=BG_INPUT,
+        border=f"1px solid {BORDER_SUBTLE}",
+        width="100%",
+    )
+
+
+# ==============================================================================
+# TELA DE AUTENTICAÇÃO (LOGIN / REGISTRO PROFISSIONAL)
+# ==============================================================================
+def tela_autenticacao() -> rx.Component:
+    return rx.center(
+        rx.box(
+            rx.vstack(
+                rx.hstack(
+                    rx.icon("activity", size=28, color=ACCENT_CYAN),
+                    rx.heading("Nexus Clínico", size="6", color="white"),
+                    align="center",
+                    spacing="2",
+                ),
+                rx.text(
+                    "Inteligência Clínica, Hematologia, Bioquímica e Bioimpedância",
+                    size="2",
+                    color="#94a3b8",
+                    text_align="center",
+                ),
+                rx.tabs.root(
+                    rx.tabs.list(
+                        rx.tabs.trigger("Entrar", value="login"),
+                        rx.tabs.trigger("Novo Profissional", value="registro"),
+                        width="100%",
                     ),
-                   
-		            # HISTÓRICO DE CONSULTAS ANTERIORES
-                    rx.cond(
-                        ClinicoState.historico_consultas.length() > 0,
-                        rx.card(
-                            rx.vstack(
-                                rx.heading("📂 Histórico de Laudos Anteriores", size="4", color="#334155"),
-                                rx.text("Últimos dossiês gerados para este paciente:", size="2", color="#64748b", margin_bottom="2"),
-                                
-                                rx.foreach(
-                                    ClinicoState.historico_consultas,
-                                    lambda consulta: rx.box(
-                                        rx.hstack(
-                                            rx.text(f"{consulta['data']} | {consulta['modulo']}", weight="bold", color="#1e3a8a"),
-                                            rx.spacer(),
-                                            rx.button(
-                                                rx.icon("download", size=16), " Baixar PDF", 
-                                                on_click=lambda: ClinicoState.baixar_laudo_historico(consulta["laudo"], consulta["data"]),
-                                                size="1", color_scheme="gray", variant="outline"
-                                            ),
-                                            width="100%", align_items="center"
-                                        ),
-                                        rx.box(
-                                            rx.markdown(consulta["laudo"]),
-                                            background_color="#f1f5f9", 
-                                            padding="4", border_radius="8px", margin_top="2", border="1px solid #e2e8f0",
-                                            max_height="150px", overflow_y="auto"
-                                        ),
-                                        margin_bottom="4", width="100%"
-                                    )
-                                ),
-                                width="100%"
-                            ),
-                            width="100%", padding="5", margin_bottom="4", border="1px solid #cbd5e1"
-                        )
-                    ),
- 
-                   # UPLOADS SEPARADOS
-                    rx.card(
+                    rx.tabs.content(
                         rx.vstack(
-                            rx.heading("2. Importação de Exames", size="4", color="#334155"),
-                            rx.text("Carregue os PDFs e clique em Confirmar. (Pode carregar vários PDFs de uma vez em cada categoria)", size="2", color="#64748b"),
-                            
-                            rx.hstack(
-                                # CAIXA 1: SANGUE
-                                rx.box(
-                                    rx.text("🩸 Laboratoriais (Sangue)", size="2", weight="bold"),
-                                    rx.upload(
-                                        rx.text("Arraste exames de sangue", size="1"),
-                                        id="up_sangue",
-                                        multiple=True,
-                                        border="1px dashed #cbd5e1", padding="2em", border_radius="6px"
-                                    ),
-                                    rx.button("Confirmar Sangue", on_click=ClinicoState.confirmar_sangue(rx.upload_files(upload_id="up_sangue")), size="1", color_scheme="red", margin_top="2", width="100%"),
-                                    rx.foreach(ClinicoState.arquivos_sangue, lambda arq: rx.text("📄 " + arq, size="1", color="green")),
-                                    width="50%"
-                                ),
-                                # CAIXA 2: BIOIMPEDÂNCIA
-                                rx.box(
-                                    rx.text("⚖️ Bioimpedância / Imagem", size="2", weight="bold"),
-                                    rx.upload(
-                                        rx.text("Arraste Bioimpedância", size="1"),
-                                        id="up_bio",
-                                        multiple=True,
-                                        border="1px dashed #cbd5e1", padding="2em", border_radius="6px"
-                                    ),
-                                    rx.button("Confirmar Bio", on_click=ClinicoState.confirmar_bio(rx.upload_files(upload_id="up_bio")), size="1", color_scheme="blue", margin_top="2", width="100%"),
-                                    rx.foreach(ClinicoState.arquivos_bio, lambda arq: rx.text("📄 " + arq, size="1", color="green")),
-                                    width="50%"
-                                ),
-                                spacing="4", width="100%", align_items="start"
+                            rx.input(
+                                placeholder="E-mail profissional",
+                                value=ClinicoState.email_login,
+                                on_change=ClinicoState.set_email_login,
+                                type="email",
+                                size="3",
+                                width="100%",
                             ),
-                            
-                            # --- BOTÃO DE LIMPAR ANEXOS ---
-                            rx.hstack(
-                                rx.spacer(),
-                                rx.button(
-                                    rx.icon("trash", size=16), "Limpar Exames Selecionados", 
-                                    on_click=ClinicoState.limpar_uploads, 
-                                    color_scheme="red", variant="soft", size="2"
-                                ),
-                                width="100%", margin_top="2"
+                            rx.input(
+                                placeholder="Senha",
+                                value=ClinicoState.senha_login,
+                                on_change=ClinicoState.set_senha_login,
+                                type="password",
+                                size="3",
+                                width="100%",
                             ),
-                            
                             rx.button(
-                                "PROCESSAR DOSSIÊ EXECUTIVO", 
-                                on_click=ClinicoState.processar_laudo, 
-                                loading=ClinicoState.em_processamento, 
-                                width="100%", size="4", background_color="#1e3a8a", color="white", margin_top="4"
+                                rx.cond(
+                                    ClinicoState.em_processamento,
+                                    rx.spinner(size="2"),
+                                    rx.icon("log-in", size=18),
+                                ),
+                                "Acessar Plataforma",
+                                on_click=ClinicoState.fazer_login,
+                                disabled=ClinicoState.em_processamento,
+                                color_scheme="cyan",
+                                size="3",
+                                width="100%",
+                                cursor="pointer",
                             ),
-                            width="100%"
+                            spacing="3",
+                            padding_top="16px",
+                            width="100%",
                         ),
-                        width="100%", padding="5", margin_bottom="4"
+                        value="login",
                     ),
-                    
-                    # RESULTADO E PDF
+                    rx.tabs.content(
+                        rx.vstack(
+                            rx.input(
+                                placeholder="Nome completo (ex: Dr. Marcelo Bastos)",
+                                value=ClinicoState.nome_registro,
+                                on_change=ClinicoState.set_nome_registro,
+                                size="3",
+                                width="100%",
+                            ),
+                            rx.input(
+                                placeholder="E-mail profissional",
+                                value=ClinicoState.email_login,
+                                on_change=ClinicoState.set_email_login,
+                                type="email",
+                                size="3",
+                                width="100%",
+                            ),
+                            rx.input(
+                                placeholder="Senha (mínimo 6 caracteres)",
+                                value=ClinicoState.senha_login,
+                                on_change=ClinicoState.set_senha_login,
+                                type="password",
+                                size="3",
+                                width="100%",
+                            ),
+                            rx.button(
+                                rx.cond(
+                                    ClinicoState.em_processamento,
+                                    rx.spinner(size="2"),
+                                    rx.icon("user-plus", size=18),
+                                ),
+                                "Criar Conta Profissional",
+                                on_click=ClinicoState.registrar_profissional,
+                                disabled=ClinicoState.em_processamento,
+                                color_scheme="teal",
+                                size="3",
+                                width="100%",
+                                cursor="pointer",
+                            ),
+                            spacing="3",
+                            padding_top="16px",
+                            width="100%",
+                        ),
+                        value="registro",
+                    ),
+                    default_value="login",
+                    width="100%",
+                ),
+                rx.text(
+                    "Ambiente protegido por criptografia e isolamento RLS (LGPD).",
+                    size="1",
+                    color="#64748b",
+                    text_align="center",
+                ),
+                spacing="4",
+                align="center",
+                width="100%",
+            ),
+            padding="32px",
+            border_radius="16px",
+            bg=BG_CARD,
+            border=f"1px solid {BORDER_SUBTLE}",
+            width="100%",
+            max_width="440px",
+            box_shadow="0 20px 40px rgba(0,0,0,0.45)",
+        ),
+        min_height="100vh",
+        bg=BG_DARK,
+        padding="20px",
+    )
+
+
+# ==============================================================================
+# SIDEBAR CLÍNICA (PACIENTES, BIOMETRIA, COTA E ADMIN)
+# ==============================================================================
+def sidebar_clinica() -> rx.Component:
+    return rx.box(
+        rx.vstack(
+            # Cabeçalho do Profissional
+            rx.hstack(
+                rx.icon("activity", size=24, color=ACCENT_CYAN),
+                rx.vstack(
+                    rx.heading("Nexus Clínico", size="4", color="white"),
+                    rx.text(
+                        ClinicoState.nome_profissional,
+                        size="1",
+                        color="#94a3b8",
+                        trim="both",
+                    ),
+                    spacing="0",
+                    align="start",
+                ),
+                rx.spacer(),
+                rx.button(
+                    rx.icon("log-out", size=15),
+                    on_click=ClinicoState.logout,
+                    variant="ghost",
+                    color_scheme="red",
+                    size="1",
+                    title="Encerrar sessão",
+                    cursor="pointer",
+                ),
+                width="100%",
+                align="center",
+            ),
+            badge_cota_sidebar(),
+            rx.cond(
+                ClinicoState.is_admin,
+                rx.button(
+                    rx.icon("shield-check", size=16),
+                    "Painel Administrativo",
+                    on_click=rx.redirect("/admin"),
+                    variant="soft",
+                    color_scheme="amber",
+                    size="2",
+                    width="100%",
+                    cursor="pointer",
+                ),
+            ),
+            rx.divider(border_color=BORDER_SUBTLE),
+            # Gestão de Pacientes
+            rx.text("PRONTUÁRIO DO PACIENTE", size="1", weight="bold", color="#64748b"),
+            rx.segmented_control.root(
+                rx.segmented_control.item("Selecionar", value="Selecionar Existente"),
+                rx.segmented_control.item("Novo Cadastro", value="Novo Paciente"),
+                value=ClinicoState.modo_paciente,
+                on_change=ClinicoState.set_modo_paciente,
+                size="1",
+                width="100%",
+            ),
+            rx.cond(
+                ClinicoState.modo_paciente == "Selecionar Existente",
+                rx.vstack(
+                    rx.select(
+                        ClinicoState.lista_pacientes,
+                        value=ClinicoState.paciente_ativo,
+                        on_change=ClinicoState.set_paciente_ativo,
+                        placeholder="Selecione um paciente...",
+                        width="100%",
+                    ),
+                    rx.cond(
+                        ClinicoState.paciente_ativo != "",
+                        rx.button(
+                            rx.icon("trash-2", size=14),
+                            "Excluir Prontuário (LGPD)",
+                            on_click=ClinicoState.excluir_paciente,
+                            variant="ghost",
+                            color_scheme="red",
+                            size="1",
+                            width="100%",
+                            cursor="pointer",
+                        ),
+                    ),
+                    spacing="2",
+                    width="100%",
+                ),
+                rx.vstack(
+                    rx.input(
+                        placeholder="Nome completo do paciente",
+                        value=ClinicoState.novo_nome_paciente,
+                        on_change=ClinicoState.set_novo_nome_paciente,
+                        width="100%",
+                    ),
+                    rx.button(
+                        rx.icon("user-plus", size=15),
+                        "Cadastrar Paciente",
+                        on_click=ClinicoState.confirmar_novo_paciente,
+                        color_scheme="cyan",
+                        size="2",
+                        width="100%",
+                        cursor="pointer",
+                    ),
+                    spacing="2",
+                    width="100%",
+                ),
+            ),
+            rx.divider(border_color=BORDER_SUBTLE),
+            # Parâmetros Biométricos
+            rx.text("BIOMETRIA E CONTEXTO", size="1", weight="bold", color="#64748b"),
+            rx.hstack(
+                rx.vstack(
+                    rx.text("Idade", size="1", color="#94a3b8"),
+                    rx.input(
+                        value=ClinicoState.idade_paciente,
+                        on_change=ClinicoState.set_idade_paciente,
+                        width="100%",
+                    ),
+                    spacing="1",
+                    width="50%",
+                ),
+                rx.vstack(
+                    rx.text("Peso (kg)", size="1", color="#94a3b8"),
+                    rx.input(
+                        value=ClinicoState.peso_paciente,
+                        on_change=ClinicoState.set_peso_paciente,
+                        width="100%",
+                    ),
+                    spacing="1",
+                    width="50%",
+                ),
+                width="100%",
+                spacing="2",
+            ),
+            rx.vstack(
+                rx.text("Sexo Biológico", size="1", color="#94a3b8"),
+                rx.select(
+                    ["Masculino", "Feminino"],
+                    value=ClinicoState.sexo_paciente,
+                    on_change=ClinicoState.set_sexo_paciente,
+                    width="100%",
+                ),
+                spacing="1",
+                width="100%",
+            ),
+            rx.vstack(
+                rx.text("Nível de Atividade Física", size="1", color="#94a3b8"),
+                rx.select(
+                    [
+                        "Sedentário",
+                        "Leve (1-2x/semana)",
+                        "Moderado (Musculação 3-4x)",
+                        "Intenso / Atleta (5-6x/semana)",
+                    ],
+                    value=ClinicoState.atividade_fisica,
+                    on_change=ClinicoState.set_atividade_fisica,
+                    width="100%",
+                ),
+                spacing="1",
+                width="100%",
+            ),
+            rx.vstack(
+                rx.text("Objetivo Clínico", size="1", color="#94a3b8"),
+                rx.select(
+                    [
+                        "Emagrecimento (Foco Clínico / Síndrome Metabólica)",
+                        "Hipertrofia e Recomposição Corporal",
+                        "Longevidade, Saúde Hormonal e Prevenção",
+                        "Investigação de Fadiga / Alterações Metabólicas",
+                    ],
+                    value=ClinicoState.objetivo_paciente,
+                    on_change=ClinicoState.set_objetivo_paciente,
+                    width="100%",
+                ),
+                spacing="1",
+                width="100%",
+            ),
+            rx.button(
+                rx.icon("save", size=15),
+                "Salvar Biometria",
+                on_click=ClinicoState.salvar_perfil_biometrico,
+                variant="soft",
+                color_scheme="cyan",
+                size="2",
+                width="100%",
+                cursor="pointer",
+            ),
+            spacing="3",
+            width="100%",
+        ),
+        width="330px",
+        min_width="330px",
+        min_height="100vh",
+        padding="20px",
+        bg=BG_CARD,
+        border_right=f"1px solid {BORDER_SUBTLE}",
+    )
+
+
+# ==============================================================================
+# ÁREA PRINCIPAL DE ANÁLISE E HISTÓRICO LONGITUDINAL
+# ==============================================================================
+def card_upload_exames() -> rx.Component:
+    return rx.box(
+        rx.vstack(
+            rx.hstack(
+                rx.icon("file-scan", size=20, color=ACCENT_CYAN),
+                rx.heading("1. Importação de Exames (PDF)", size="4", color="white"),
+                rx.spacer(),
+                rx.button(
+                    rx.icon("rotate-ccw", size=14),
+                    "Limpar Anexos",
+                    on_click=ClinicoState.limpar_uploads,
+                    variant="ghost",
+                    color_scheme="gray",
+                    size="1",
+                    cursor="pointer",
+                ),
+                width="100%",
+                align="center",
+            ),
+            rx.grid(
+                # Upload Exames Laboratoriais
+                rx.box(
+                    rx.vstack(
+                        rx.text(
+                            "Hematologia & Bioquímica (Sangue)",
+                            size="2",
+                            weight="bold",
+                            color="#e2e8f0",
+                        ),
+                        rx.upload(
+                            rx.vstack(
+                                rx.icon("upload", size=20, color=ACCENT_CYAN),
+                                rx.text(
+                                    "Arraste PDFs ou clique para selecionar",
+                                    size="1",
+                                    color="#94a3b8",
+                                ),
+                                align="center",
+                                spacing="1",
+                            ),
+                            id="up_sangue",
+                            accept={"application/pdf": [".pdf"]},
+                            multiple=True,
+                            border=f"1px dashed {ACCENT_CYAN}",
+                            border_radius="8px",
+                            padding="14px",
+                            width="100%",
+                            cursor="pointer",
+                        ),
+                        rx.foreach(
+                            rx.selected_files("up_sangue"),
+                            lambda f: rx.text(f"• {f}", size="1", color="#cbd5e1"),
+                        ),
+                        rx.button(
+                            "Confirmar Exames de Sangue",
+                            on_click=ClinicoState.confirmar_sangue(
+                                rx.upload_files(upload_id="up_sangue")
+                            ),
+                            size="2",
+                            color_scheme="cyan",
+                            variant="soft",
+                            width="100%",
+                            cursor="pointer",
+                        ),
+                        rx.foreach(
+                            ClinicoState.arquivos_sangue,
+                            lambda arq: rx.badge(
+                                f"✓ {arq}", color_scheme="green", variant="soft", size="1"
+                            ),
+                        ),
+                        spacing="2",
+                        width="100%",
+                    ),
+                    padding="14px",
+                    border_radius="10px",
+                    bg=BG_INPUT,
+                    border=f"1px solid {BORDER_SUBTLE}",
+                ),
+                # Upload Bioimpedância
+                rx.box(
+                    rx.vstack(
+                        rx.text(
+                            "Bioimpedância / Composição Corporal",
+                            size="2",
+                            weight="bold",
+                            color="#e2e8f0",
+                        ),
+                        rx.upload(
+                            rx.vstack(
+                                rx.icon("activity", size=20, color="#14b8a6"),
+                                rx.text(
+                                    "Arraste laudo InBody / Bioimpedância",
+                                    size="1",
+                                    color="#94a3b8",
+                                ),
+                                align="center",
+                                spacing="1",
+                            ),
+                            id="up_bio",
+                            accept={"application/pdf": [".pdf"]},
+                            multiple=True,
+                            border="1px dashed #14b8a6",
+                            border_radius="8px",
+                            padding="14px",
+                            width="100%",
+                            cursor="pointer",
+                        ),
+                        rx.foreach(
+                            rx.selected_files("up_bio"),
+                            lambda f: rx.text(f"• {f}", size="1", color="#cbd5e1"),
+                        ),
+                        rx.button(
+                            "Confirmar Bioimpedância",
+                            on_click=ClinicoState.confirmar_bio(
+                                rx.upload_files(upload_id="up_bio")
+                            ),
+                            size="2",
+                            color_scheme="teal",
+                            variant="soft",
+                            width="100%",
+                            cursor="pointer",
+                        ),
+                        rx.foreach(
+                            ClinicoState.arquivos_bio,
+                            lambda arq: rx.badge(
+                                f"✓ {arq}", color_scheme="green", variant="soft", size="1"
+                            ),
+                        ),
+                        spacing="2",
+                        width="100%",
+                    ),
+                    padding="14px",
+                    border_radius="10px",
+                    bg=BG_INPUT,
+                    border=f"1px solid {BORDER_SUBTLE}",
+                ),
+                columns="2",
+                spacing="4",
+                width="100%",
+            ),
+            spacing="3",
+            width="100%",
+        ),
+        padding="20px",
+        border_radius="12px",
+        bg=BG_CARD,
+        border=f"1px solid {BORDER_SUBTLE}",
+        width="100%",
+    )
+
+
+def card_configuracao_analise() -> rx.Component:
+    return rx.box(
+        rx.vstack(
+            rx.hstack(
+                rx.icon("brain-circuit", size=20, color=ACCENT_CYAN),
+                rx.heading("2. Diretriz de Análise e Anamnese", size="4", color="white"),
+                align="center",
+                spacing="2",
+            ),
+            rx.select(
+                [
+                    "Performance, Emagrecimento e Endocrinologia",
+                    "Hematologia Clínica e Metabolismo do Ferro",
+                    "Risco Cardiometabólico e Perfil Lipídico Avançado",
+                    "Check-up Preventivo Integral",
+                ],
+                value=ClinicoState.modulo_analise,
+                on_change=ClinicoState.set_modulo_analise,
+                size="3",
+                width="100%",
+            ),
+            rx.text_area(
+                placeholder="Descreva queixas atuais, medicamentos em uso, suplementação ou observações clínicas relevantes...",
+                value=ClinicoState.contexto_clinico,
+                on_change=ClinicoState.set_contexto_clinico,
+                rows="3",
+                width="100%",
+            ),
+            rx.button(
+                rx.cond(
+                    ClinicoState.em_processamento,
+                    rx.spinner(size="2"),
+                    rx.icon("sparkles", size=18),
+                ),
+                rx.cond(
+                    ClinicoState.em_processamento,
+                    "Processando Dossiê Clínico...",
+                    "Gerar Dossiê Clínico Completo",
+                ),
+                on_click=ClinicoState.processar_laudo,
+                disabled=ClinicoState.em_processamento,
+                color_scheme="cyan",
+                size="3",
+                width="100%",
+                cursor="pointer",
+            ),
+            spacing="3",
+            width="100%",
+        ),
+        padding="20px",
+        border_radius="12px",
+        bg=BG_CARD,
+        border=f"1px solid {BORDER_SUBTLE}",
+        width="100%",
+    )
+
+
+def item_historico(item: dict[str, str]) -> rx.Component:
+    return rx.box(
+        rx.vstack(
+            rx.hstack(
+                rx.badge(item["data"], color_scheme="cyan", variant="soft"),
+                rx.text(item["modulo"], weight="bold", size="2", color="white"),
+                rx.spacer(),
+                rx.button(
+                    rx.icon("download", size=14),
+                    "Baixar PDF",
+                    on_click=lambda: ClinicoState.baixar_laudo_historico(
+                        item["laudo"], item["data"]
+                    ),
+                    size="1",
+                    variant="soft",
+                    color_scheme="cyan",
+                    cursor="pointer",
+                ),
+                width="100%",
+                align="center",
+            ),
+            rx.box(
+                rx.markdown(item["laudo"]),
+                max_height="260px",
+                overflow_y="auto",
+                padding="12px",
+                border_radius="8px",
+                bg=BG_INPUT,
+                width="100%",
+            ),
+            spacing="2",
+            width="100%",
+        ),
+        padding="16px",
+        border_radius="10px",
+        bg=BG_CARD,
+        border=f"1px solid {BORDER_SUBTLE}",
+        width="100%",
+    )
+
+
+def workspace_clinico() -> rx.Component:
+    return rx.flex(
+        sidebar_clinica(),
+        rx.box(
+            rx.vstack(
+                # Barra Superior do Paciente Ativo
+                rx.hstack(
+                    rx.vstack(
+                        rx.text("PACIENTE EM ATENDIMENTO", size="1", color="#64748b"),
+                        rx.heading(
+                            rx.cond(
+                                ClinicoState.paciente_ativo != "",
+                                ClinicoState.paciente_ativo,
+                                "Nenhum paciente selecionado",
+                            ),
+                            size="6",
+                            color="white",
+                        ),
+                        spacing="0",
+                        align="start",
+                    ),
+                    rx.spacer(),
                     rx.cond(
                         ClinicoState.laudo_texto != "",
-                        rx.card(
-                            rx.vstack(
-                                rx.heading("3. Dossiê Executivo Gerado", size="4", color="#16a34a"),
-                                rx.markdown(ClinicoState.laudo_texto),
-                                rx.button("Descarregar Dossiê em PDF", on_click=ClinicoState.baixar_pdf, width="100%", size="3", color_scheme="green"),
-                                width="100%"
-                            ),
-                            width="100%", padding="5"
+                        rx.button(
+                            rx.icon("file-down", size=16),
+                            "Exportar Dossiê PDF",
+                            on_click=ClinicoState.baixar_pdf,
+                            color_scheme="green",
+                            size="2",
+                            cursor="pointer",
                         ),
-                        rx.text("")
                     ),
-                    width="100%", max_width="900px", margin="0 auto"
-                )
-            ), 
-            width="100%", height="100vh", overflow_y="auto", padding="10", background_color="#f8fafc"
+                    width="100%",
+                    align="center",
+                    padding="16px 20px",
+                    border_radius="12px",
+                    bg=BG_CARD,
+                    border=f"1px solid {BORDER_SUBTLE}",
+                ),
+                rx.tabs.root(
+                    rx.tabs.list(
+                        rx.tabs.trigger("Nova Análise Clínica", value="analise"),
+                        rx.tabs.trigger("Histórico Longitudinal", value="historico"),
+                    ),
+                    rx.tabs.content(
+                        rx.vstack(
+                            card_upload_exames(),
+                            card_configuracao_analise(),
+                            rx.cond(
+                                ClinicoState.laudo_texto != "",
+                                rx.box(
+                                    rx.vstack(
+                                        rx.hstack(
+                                            rx.icon("file-check-2", size=20, color="#22c55e"),
+                                            rx.heading(
+                                                "Dossiê Clínico Gerado",
+                                                size="4",
+                                                color="white",
+                                            ),
+                                            rx.spacer(),
+                                            rx.button(
+                                                rx.icon("download", size=15),
+                                                "Baixar PDF",
+                                                on_click=ClinicoState.baixar_pdf,
+                                                color_scheme="green",
+                                                size="2",
+                                                cursor="pointer",
+                                            ),
+                                            width="100%",
+                                            align="center",
+                                        ),
+                                        rx.divider(border_color=BORDER_SUBTLE),
+                                        rx.markdown(ClinicoState.laudo_texto),
+                                        spacing="3",
+                                        width="100%",
+                                    ),
+                                    padding="24px",
+                                    border_radius="12px",
+                                    bg=BG_CARD,
+                                    border="1px solid #166534",
+                                    width="100%",
+                                ),
+                            ),
+                            spacing="4",
+                            padding_top="16px",
+                            width="100%",
+                        ),
+                        value="analise",
+                    ),
+                    rx.tabs.content(
+                        rx.vstack(
+                            rx.cond(
+                                ClinicoState.historico_consultas.length() > 0,
+                                rx.foreach(
+                                    ClinicoState.historico_consultas,
+                                    item_historico,
+                                ),
+                                rx.center(
+                                    rx.text(
+                                        "Nenhum registro clínico encontrado para este paciente.",
+                                        color="#64748b",
+                                        size="2",
+                                    ),
+                                    padding="40px",
+                                    width="100%",
+                                ),
+                            ),
+                            spacing="3",
+                            padding_top="16px",
+                            width="100%",
+                        ),
+                        value="historico",
+                    ),
+                    default_value="analise",
+                    width="100%",
+                ),
+                spacing="4",
+                width="100%",
+                max_width="1100px",
+                margin="0 auto",
+            ),
+            flex="1",
+            padding="24px",
+            min_height="100vh",
+            bg=BG_DARK,
         ),
-        width="100vw", height="100vh"
+        width="100%",
+        min_height="100vh",
     )
+
 
 def index() -> rx.Component:
     return rx.cond(
         ClinicoState.esta_autenticado,
-        dashboard_principal(),
-        tela_login()
+        workspace_clinico(),
+        tela_autenticacao(),
     )
 
-app = rx.App()
-app.add_page(index)
+
+# ==============================================================================
+# ROTA /ADMIN — AUDITORIA LGPD, PROFISSIONAIS E LAUDOS EMITIDOS
+# ==============================================================================
+def kpi_admin(titulo: str, valor: int, icone: str, cor: str) -> rx.Component:
+    return rx.box(
+        rx.hstack(
+            rx.vstack(
+                rx.text(titulo, size="2", color="#94a3b8"),
+                rx.heading(valor, size="7", color="white"),
+                spacing="1",
+                align="start",
+            ),
+            rx.spacer(),
+            rx.icon(icone, size=28, color=cor),
+            width="100%",
+            align="center",
+        ),
+        padding="20px",
+        border_radius="12px",
+        bg=BG_CARD,
+        border=f"1px solid {BORDER_SUBTLE}",
+        width="100%",
+    )
+
+
+def linha_profissional(prof: dict[str, str]) -> rx.Component:
+    return rx.table.row(
+        rx.table.cell(rx.text(prof["nome"], weight="bold", color="white")),
+        rx.table.cell(rx.text(prof["email"], color="#cbd5e1")),
+        rx.table.cell(rx.text(prof["criado_em"], color="#94a3b8")),
+        rx.table.cell(rx.text(prof["ultimo_acesso"], color="#94a3b8")),
+        rx.table.cell(rx.badge(prof["total_pacientes"], color_scheme="cyan")),
+        rx.table.cell(rx.badge(prof["total_laudos"], color_scheme="green")),
+    )
+
+
+def linha_log_acesso(log: dict[str, str]) -> rx.Component:
+    return rx.table.row(
+        rx.table.cell(rx.text(log["data"], size="1", color="#94a3b8")),
+        rx.table.cell(rx.text(log["email"], size="2", color="white")),
+        rx.table.cell(rx.badge(log["acao"], color_scheme="amber", variant="soft")),
+        rx.table.cell(rx.text(log["detalhes"], size="2", color="#cbd5e1")),
+    )
+
+
+def linha_laudo_admin(item: dict[str, str]) -> rx.Component:
+    return rx.table.row(
+        rx.table.cell(rx.text(item["data"], size="1", color="#94a3b8")),
+        rx.table.cell(rx.text(item["profissional"], size="2", color="#cbd5e1")),
+        rx.table.cell(rx.text(item["paciente"], weight="bold", color="white")),
+        rx.table.cell(rx.badge(item["modulo"], color_scheme="cyan", variant="soft")),
+        rx.table.cell(
+            rx.button(
+                rx.icon("eye", size=14),
+                "Inspecionar",
+                on_click=lambda: ClinicoState.abrir_laudo_admin(
+                    f"{item['paciente']} ({item['data']})", item["laudo"]
+                ),
+                size="1",
+                variant="soft",
+                color_scheme="cyan",
+                cursor="pointer",
+            )
+        ),
+    )
+
+
+def admin_page() -> rx.Component:
+    return rx.box(
+        rx.vstack(
+            # Cabeçalho Administrativo
+            rx.hstack(
+                rx.hstack(
+                    rx.icon("shield-check", size=26, color="#f59e0b"),
+                    rx.vstack(
+                        rx.heading("Governança & Auditoria — Nexus Clínico", size="6", color="white"),
+                        rx.text(
+                            "Controle administrativo, conformidade LGPD e rastreabilidade de dossiês",
+                            size="2",
+                            color="#94a3b8",
+                        ),
+                        spacing="0",
+                        align="start",
+                    ),
+                    spacing="3",
+                    align="center",
+                ),
+                rx.spacer(),
+                rx.hstack(
+                    rx.button(
+                        rx.icon("refresh-cw", size=15),
+                        "Atualizar",
+                        on_click=ClinicoState.carregar_dados_admin,
+                        loading=ClinicoState.admin_carregando,
+                        variant="soft",
+                        color_scheme="amber",
+                        cursor="pointer",
+                    ),
+                    rx.button(
+                        rx.icon("arrow-left", size=15),
+                        "Voltar à Clínica",
+                        on_click=rx.redirect("/"),
+                        variant="outline",
+                        color_scheme="gray",
+                        cursor="pointer",
+                    ),
+                    spacing="2",
+                ),
+                width="100%",
+                align="center",
+                padding="20px",
+                border_radius="12px",
+                bg=BG_CARD,
+                border=f"1px solid {BORDER_SUBTLE}",
+            ),
+            # KPIs Globais
+            rx.grid(
+                kpi_admin(
+                    "Profissionais Cadastrados",
+                    ClinicoState.admin_total_profissionais,
+                    "users",
+                    "#06b6d4",
+                ),
+                kpi_admin(
+                    "Pacientes Ativos",
+                    ClinicoState.admin_total_pacientes,
+                    "heart-pulse",
+                    "#14b8a6",
+                ),
+                kpi_admin(
+                    "Dossiês Clínicos Emitidos",
+                    ClinicoState.admin_total_laudos,
+                    "file-check-2",
+                    "#22c55e",
+                ),
+                columns="3",
+                spacing="4",
+                width="100%",
+            ),
+            # Abas Administrativas
+            rx.tabs.root(
+                rx.tabs.list(
+                    rx.tabs.trigger("Profissionais", value="profissionais"),
+                    rx.tabs.trigger("Auditoria LGPD (logs_acesso)", value="logs"),
+                    rx.tabs.trigger("Laudos Emitidos", value="laudos"),
+                ),
+                rx.tabs.content(
+                    rx.box(
+                        rx.table.root(
+                            rx.table.header(
+                                rx.table.row(
+                                    rx.table.column_header_cell("Profissional"),
+                                    rx.table.column_header_cell("E-mail"),
+                                    rx.table.column_header_cell("Cadastro"),
+                                    rx.table.column_header_cell("Último Acesso"),
+                                    rx.table.column_header_cell("Pacientes"),
+                                    rx.table.column_header_cell("Laudos"),
+                                )
+                            ),
+                            rx.table.body(
+                                rx.foreach(
+                                    ClinicoState.admin_profissionais,
+                                    linha_profissional,
+                                )
+                            ),
+                            width="100%",
+                        ),
+                        padding="16px",
+                        border_radius="12px",
+                        bg=BG_CARD,
+                        border=f"1px solid {BORDER_SUBTLE}",
+                        margin_top="12px",
+                    ),
+                    value="profissionais",
+                ),
+                rx.tabs.content(
+                    rx.box(
+                        rx.table.root(
+                            rx.table.header(
+                                rx.table.row(
+                                    rx.table.column_header_cell("Data / Hora (UTC)"),
+                                    rx.table.column_header_cell("Usuário"),
+                                    rx.table.column_header_cell("Evento"),
+                                    rx.table.column_header_cell("Detalhes"),
+                                )
+                            ),
+                            rx.table.body(
+                                rx.foreach(
+                                    ClinicoState.admin_logs,
+                                    linha_log_acesso,
+                                )
+                            ),
+                            width="100%",
+                        ),
+                        padding="16px",
+                        border_radius="12px",
+                        bg=BG_CARD,
+                        border=f"1px solid {BORDER_SUBTLE}",
+                        margin_top="12px",
+                    ),
+                    value="logs",
+                ),
+                rx.tabs.content(
+                    rx.box(
+                        rx.table.root(
+                            rx.table.header(
+                                rx.table.row(
+                                    rx.table.column_header_cell("Data"),
+                                    rx.table.column_header_cell("Profissional"),
+                                    rx.table.column_header_cell("Paciente"),
+                                    rx.table.column_header_cell("Módulo"),
+                                    rx.table.column_header_cell("Ação"),
+                                )
+                            ),
+                            rx.table.body(
+                                rx.foreach(
+                                    ClinicoState.admin_laudos,
+                                    linha_laudo_admin,
+                                )
+                            ),
+                            width="100%",
+                        ),
+                        padding="16px",
+                        border_radius="12px",
+                        bg=BG_CARD,
+                        border=f"1px solid {BORDER_SUBTLE}",
+                        margin_top="12px",
+                    ),
+                    value="laudos",
+                ),
+                default_value="profissionais",
+                width="100%",
+            ),
+            # Modal de Inspeção de Laudo
+            rx.dialog.root(
+                rx.dialog.content(
+                    rx.dialog.title(ClinicoState.admin_laudo_titulo),
+                    rx.box(
+                        rx.markdown(ClinicoState.admin_laudo_selecionado),
+                        max_height="65vh",
+                        overflow_y="auto",
+                        padding="16px",
+                        border_radius="8px",
+                        bg=BG_INPUT,
+                    ),
+                    rx.flex(
+                        rx.dialog.close(
+                            rx.button(
+                                "Fechar",
+                                on_click=ClinicoState.fechar_modal_laudo_admin,
+                                color_scheme="gray",
+                                cursor="pointer",
+                            )
+                        ),
+                        justify="end",
+                        margin_top="16px",
+                    ),
+                    max_width="800px",
+                ),
+                open=ClinicoState.admin_laudo_selecionado != "",
+            ),
+            spacing="4",
+            width="100%",
+            max_width="1200px",
+            margin="0 auto",
+        ),
+        min_height="100vh",
+        padding="24px",
+        bg=BG_DARK,
+    )
+
+
+app = rx.App(
+    theme=rx.theme(
+        appearance="dark",
+        has_background=True,
+        accent_color="cyan",
+    )
+)
+app.add_page(index, route="/", title="Nexus Clínico | Inteligência Médica")
+app.add_page(
+    admin_page,
+    route="/admin",
+    title="Admin | Nexus Clínico",
+    on_load=ClinicoState.carregar_dados_admin,
+)
