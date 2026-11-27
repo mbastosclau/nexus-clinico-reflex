@@ -1,31 +1,54 @@
 import asyncio
+import csv
+import io
 import os
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any
+
 import reflex as rx
 from dotenv import load_dotenv
 from supabase import Client, create_client
 
-from .backend import analisador, pdf_gerador
+from .backend import analisador, conhecimento
 from .backend.extrator import extrair_texto_pdf_bytes
+from .backend.pdf_gerador import gerar_pdf_simples
 
 load_dotenv()
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip()
-SUPABASE_KEY = os.getenv("SUPABASE_KEY", "").strip()
-SUPABASE_SERVICE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+SUPABASE_URL: str = os.getenv("SUPABASE_URL", "").strip()
+SUPABASE_KEY: str = os.getenv("SUPABASE_KEY", "").strip()
+SUPABASE_SERVICE_ROLE_KEY: str = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+ADMIN_EMAIL: str = os.getenv("ADMIN_EMAIL", "").strip().lower()
+COTA_MENSAL_PADRAO: int = int(os.getenv("COTA_MENSAL_LAUDOS", "50"))
+
+# ==============================================================================
+# CACHE EM MEMÓRIA COM TTL PARA LITERATURA CLÍNICA / TABELA TACO
+# ==============================================================================
+_CACHE_LITERATURA: dict[str, Any] = {"texto": "", "expira_em": 0.0}
+_TTL_LITERATURA_SEGUNDOS: int = 3600
+_CARREGAR_BASE_ORIGINAL = conhecimento.carregar_base_conhecimento
 
 
-def _criar_cliente_supabase(usar_service_role: bool = False) -> Client:
-    if not SUPABASE_URL:
-        raise ValueError("SUPABASE_URL não configurada no ambiente.")
-    chave = SUPABASE_SERVICE_KEY if (usar_service_role and SUPABASE_SERVICE_KEY) else SUPABASE_KEY
-    if not chave:
-        raise ValueError("SUPABASE_KEY não configurada no ambiente.")
-    return create_client(SUPABASE_URL, chave)
+def obter_literatura_com_cache() -> str:
+    """Retorna a base de conhecimento em cache ou recarrega do disco se expirado."""
+    agora = time.monotonic()
+    if _CACHE_LITERATURA["texto"] and agora < _CACHE_LITERATURA["expira_em"]:
+        return _CACHE_LITERATURA["texto"]
+
+    texto_carregado = _CARREGAR_BASE_ORIGINAL()
+    _CACHE_LITERATURA["texto"] = texto_carregado
+    _CACHE_LITERATURA["expira_em"] = agora + _TTL_LITERATURA_SEGUNDOS
+    return texto_carregado
 
 
+conhecimento.carregar_base_conhecimento = obter_literatura_com_cache  # type: ignore[assignment]
+
+
+# ==============================================================================
+# EXTRAÇÃO DE DATA REAL DE COLETA E BIOMARCADORES (CUSTO ZERO)
+# ==============================================================================
 def _extrair_data_coleta_pdf(texto_pdf: str) -> str:
     """Identifica a data real de coleta/realização dentro do PDF laboratorial (ISO UTC)."""
     padroes_data = [
@@ -44,584 +67,582 @@ def _extrair_data_coleta_pdf(texto_pdf: str) -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _extrair_marcadores_texto(texto: str) -> dict[str, float | None]:
-    """Extrai valores numéricos dos principais biomarcadores laboratoriais e de bioimpedância."""
-    texto_lower = texto.lower()
+_PADROES_BIOMARCADORES: dict[str, tuple[str, str]] = {
+    "glicemia": (
+        r"(?:glicemia(?:\s+de\s+jejum)?|glicose)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "mg/dL",
+    ),
+    "hba1c": (
+        r"(?:hemoglobina\s+glicada|hba1c)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "%",
+    ),
+    "insulina": (
+        r"(?:insulina(?:\s+basal)?)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "µUI/mL",
+    ),
+    "ldl": (
+        r"(?:colesterol\s+ldl|ldl\s*-?\s*c(?:olesterol)?)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "mg/dL",
+    ),
+    "hdl": (
+        r"(?:colesterol\s+hdl|hdl\s*-?\s*c(?:olesterol)?)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "mg/dL",
+    ),
+    "triglicerideos": (
+        r"(?:triglicer[ií]deos|triglic[eé]rides)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "mg/dL",
+    ),
+    "ferritina": (
+        r"(?:ferritina)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "ng/mL",
+    ),
+    "vitamina_d": (
+        r"(?:vitamina\s*d|25\s*-?\s*oh\s*-?\s*vitamina\s*d)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "ng/mL",
+    ),
+    "pcr": (
+        r"(?:pcr\s*(?:ultra\s*sens[ií]vel)?|prote[ií]na\s+c\s+reativa)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "mg/L",
+    ),
+    "gordura_corporal": (
+        r"(?:percentual\s+de\s+gordura|gordura\s+corporal|pgc)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "%",
+    ),
+    "massa_muscular": (
+        r"(?:massa\s+muscular\s+esquel[eé]tica|mme)\D{0,25}(\d+(?:[.,]\d+)?)",
+        "kg",
+    ),
+}
 
-    def buscar_valor(padroes: list[str], minimo: float, maximo: float) -> float | None:
-        for padrao in padroes:
-            match = re.search(padrao, texto_lower)
-            if match:
-                bruto = match.group(1).replace(".", "").replace(",", ".")
-                try:
-                    val = float(bruto)
-                    if minimo <= val <= maximo:
-                        return round(val, 2)
-                except ValueError:
-                    continue
-        return None
-
-    return {
-        "glicose": buscar_valor(
-            [r"glicose(?:\s+em\s+jejum|\s+jejum)?\D{0,35}?(\d{2,3}(?:[.,]\d+)?)"], 40.0, 600.0
-        ),
-        "hba1c": buscar_valor(
-            [r"(?:hemoglobina\s+glicada|hba1c)\D{0,35}?(\d{1,2}[.,]\d{1,2})"], 3.5, 18.0
-        ),
-        "ldl": buscar_valor(
-            [r"ldl(?:-c|\s+colesterol)?\D{0,35}?(\d{2,3}(?:[.,]\d+)?)"], 20.0, 400.0
-        ),
-        "hdl": buscar_valor(
-            [r"hdl(?:-c|\s+colesterol)?\D{0,35}?(\d{2,3}(?:[.,]\d+)?)"], 15.0, 150.0
-        ),
-        "triglicerideos": buscar_valor(
-            [r"triglicer[ií]deos\D{0,35}?(\d{2,4}(?:[.,]\d+)?)"], 20.0, 1500.0
-        ),
-        "pcr": buscar_valor(
-            [r"(?:pcr(?:-us)?|prote[ií]na\s+c\s+reativa)\D{0,35}?(\d{1,2}[.,]\d{1,2})"], 0.01, 50.0
-        ),
-        "vitamina_d": buscar_valor(
-            [r"(?:vitamina\s*d|25-oh-vitamina\s*d|25\s*hidroxivitamina)\D{0,35}?(\d{1,3}(?:[.,]\d+)?)"],
-            5.0,
-            150.0,
-        ),
-        "ferritina": buscar_valor(
-            [r"ferritina\D{0,35}?(\d{1,4}(?:[.,]\d+)?)"], 5.0, 2000.0
-        ),
-        "peso": buscar_valor(
-            [r"peso(?:\s+atual)?\D{0,25}?(\d{2,3}(?:[.,]\d{1,2})?)\s*kg"], 30.0, 250.0
-        ),
-        "gordura": buscar_valor(
-            [r"(?:percentual\s+de\s+gordura|gordura\s+corporal|pgc)\D{0,25}?(\d{1,2}[.,]\d{1,2})"],
-            3.0,
-            65.0,
-        ),
-        "massa_muscular": buscar_valor(
-            [r"(?:massa\s+muscular\s+esquel[eé]tica|mme|massa\s+magra)\D{0,25}?(\d{2,3}[.,]\d{1,2})"],
-            15.0,
-            100.0,
-        ),
-    }
+_ROTULOS_BIOMARCADORES: dict[str, str] = {
+    "peso": "Peso Corporal",
+    "gordura_corporal": "Gordura Corporal (%)",
+    "massa_muscular": "Massa Muscular (kg)",
+    "glicemia": "Glicemia de Jejum",
+    "hba1c": "Hemoglobina Glicada (HbA1c)",
+    "insulina": "Insulina Basal",
+    "ldl": "Colesterol LDL",
+    "hdl": "Colesterol HDL",
+    "triglicerideos": "Triglicerídeos",
+    "ferritina": "Ferritina",
+    "vitamina_d": "Vitamina D (25-OH)",
+    "pcr": "PCR Ultra-Sensível",
+}
 
 
-def _calcular_delta(atual: float | None, anterior: float | None) -> str:
-    if atual is None or anterior is None:
-        return "—"
-    diff = round(atual - anterior, 2)
-    if diff == 0:
-        return "0.0 (Estável)"
-    sinal = "+" if diff > 0 else ""
-    pct = round((diff / anterior) * 100, 1) if anterior != 0 else 0.0
-    return f"{sinal}{diff} ({sinal}{pct}%)"
+def _extrair_marcadores_texto(texto: str, biometria: dict[str, Any] | None = None) -> dict[str, float]:
+    """Extrai valores numéricos de biometria e laudos para séries temporais e estatística."""
+    valores: dict[str, float] = {}
+    if isinstance(biometria, dict):
+        peso_raw = str(biometria.get("peso", "")).replace(",", ".").strip()
+        try:
+            peso_val = float(peso_raw)
+            if 20.0 <= peso_val <= 350.0:
+                valores["peso"] = round(peso_val, 2)
+        except ValueError:
+            pass
+
+    if not texto:
+        return valores
+
+    texto_limpo = texto.lower()
+    for chave, (padrao, _) in _PADROES_BIOMARCADORES.items():
+        match = re.search(padrao, texto_limpo)
+        if match:
+            num_str = match.group(1).replace(",", ".")
+            try:
+                val = float(num_str)
+                if 0.0 < val < 5000.0:
+                    valores[chave] = round(val, 2)
+            except ValueError:
+                continue
+    return valores
 
 
 class ClinicoState(rx.State):
-    """Estado reativo global do Nexus Clínico."""
-
-    # --- Autenticação e Perfil ---
-    autenticado: bool = False
+    # --- Autenticação & Sessão Isolada ---
+    esta_autenticado: bool = False
     usuario_id: str = ""
-    usuario_email: str = ""
-    usuario_nome: str = ""
-    is_admin: bool = False
+    email_usuario: str = ""
+    nome_profissional: str = ""
+    email_login: str = ""
+    senha_login: str = ""
+    nome_registro: str = ""
+
+    # Variáveis privadas (_) nunca trafegam pelo WebSocket para o frontend
     _access_token: str = ""
-
-    @rx.var
-    def esta_autenticado(self) -> bool:
-        return self.autenticado
-
-    auth_modo: str = "login"
-    email_input: str = ""
-    senha_input: str = ""
-    nome_profissional_input: str = ""
-    carregando_auth: bool = False
-    erro_auth: str = ""
-
-    # --- Navegação ---
-    aba_ativa: str = "analise"
-
-    # --- Gestão de Pacientes ---
-    pacientes: list[str] = []
-    paciente_ativo: str = ""
-    novo_paciente_nome: str = ""
-
-    idade_paciente: int = 35
-    sexo_paciente: str = "Feminino"
-    peso_paciente: float = 70.0
-    atividade_fisica: str = "Moderado (3-4x/semana)"
-    objetivo_paciente: str = "Longevidade e Saúde Metabólica"
-    contexto_clinico: str = ""
-
-    # --- Uploads e Exames ---
-    arquivos_sangue: list[str] = []
-    arquivos_bio: list[str] = []
-    arquivos_processados: list[str] = []
+    _refresh_token: str = ""
     _texto_exames_acumulado: str = ""
     _exames_individuais: list[dict[str, str]] = []
 
-    # --- Análise IA e Laudo ---
-    modulo_analise: str = "Clínica Geral & Longevidade"
+    # --- Gestão de Pacientes e Biometria ---
+    lista_pacientes: list[str] = []
+    paciente_ativo: str = ""
+    modo_paciente: str = "Selecionar Existente"
+    novo_nome_paciente: str = ""
+
+    idade_paciente: str = "45"
+    sexo_paciente: str = "Masculino"
+    peso_paciente: str = "85.0"
+    objetivo_paciente: str = "Emagrecimento (Foco Clínico / Síndrome Metabólica)"
+    atividade_fisica: str = "Moderado (Musculação 3-4x)"
+    contexto_clinico: str = ""
+    modulo_analise: str = "Performance, Emagrecimento e Endocrinologia"
+
+    # --- Histórico, Evolução & Análise Clínica ---
+    historico_consultas: list[dict[str, str]] = []
+    dados_grafico_evolucao: list[dict[str, Any]] = []
+    tabela_comparativa_evolucao: list[dict[str, str]] = []
     em_processamento: bool = False
     laudo_texto: str = ""
 
-    # --- Histórico e Gráficos Longitudinais ---
-    historico_consultas: list[dict[str, Any]] = []
-    dados_evolucao_glicemica: list[dict[str, Any]] = []
-    dados_evolucao_lipidica: list[dict[str, Any]] = []
-    dados_evolucao_inflamatoria: list[dict[str, Any]] = []
-    dados_evolucao_corporal: list[dict[str, Any]] = []
-    comparativo_analitos: list[dict[str, str]] = []
+    arquivos_processados: list[str] = []
+    arquivos_sangue: list[str] = []
+    arquivos_bio: list[str] = []
 
-    # --- Administração e Governança ---
-    cota_mensal_limite: int = 50
+    # --- Controle de Cota Mensal (Sidebar) ---
     laudos_mes_atual: int = 0
-    lista_usuarios_admin: list[dict[str, Any]] = []
-    logs_auditoria: list[dict[str, Any]] = []
+    cota_mensal_limite: int = COTA_MENSAL_PADRAO
 
-    # --- Setters explícitos ---
-    def set_auth_modo(self, modo: str):
-        self.auth_modo = modo
-        self.erro_auth = ""
+    # --- Painel Administrativo & Pesquisa TCC (/admin) ---
+    admin_carregando: bool = False
+    admin_total_profissionais: int = 0
+    admin_total_pacientes: int = 0
+    admin_total_laudos: int = 0
+    admin_profissionais: list[dict[str, str]] = []
+    admin_pacientes_todos: list[dict[str, str]] = []
+    admin_logs: list[dict[str, str]] = []
+    admin_laudos: list[dict[str, str]] = []
+    admin_laudo_selecionado: str = ""
+    admin_laudo_titulo: str = ""
 
-    def set_email_input(self, val: str):
-        self.email_input = val
+    # ==========================================================================
+    # COMPUTED VARS (TRANSFORMAÇÕES LEVES EM MEMÓRIA)
+    # ==========================================================================
+    @rx.var
+    def is_admin(self) -> bool:
+        return bool(
+            self.esta_autenticado
+            and ADMIN_EMAIL
+            and self.email_usuario.strip().lower() == ADMIN_EMAIL
+        )
 
-    def set_senha_input(self, val: str):
-        self.senha_input = val
+    @rx.var
+    def percentual_cota(self) -> int:
+        if self.cota_mensal_limite <= 0:
+            return 0
+        pct = int((self.laudos_mes_atual / self.cota_mensal_limite) * 100)
+        return min(pct, 100)
 
-    def set_nome_profissional_input(self, val: str):
-        self.nome_profissional_input = val
+    @rx.var
+    def cor_barra_cota(self) -> str:
+        if self.percentual_cota >= 90:
+            return "red"
+        if self.percentual_cota >= 70:
+            return "amber"
+        return "cyan"
 
-    def set_aba_ativa(self, aba: str):
-        self.aba_ativa = aba
+    # ==========================================================================
+    # CLIENTES SUPABASE ISOLADOS POR REQUISIÇÃO (100% RLS)
+    # ==========================================================================
+    def _get_anon_client(self) -> Client:
+        if not SUPABASE_URL or not SUPABASE_KEY:
+            raise RuntimeError("Credenciais do Supabase ausentes no ambiente.")
+        return create_client(SUPABASE_URL, SUPABASE_KEY)
 
-    def set_novo_paciente_nome(self, val: str):
-        self.novo_paciente_nome = val
-
-    def set_idade_paciente(self, val: str):
-        try:
-            self.idade_paciente = int(val) if val else 0
-        except ValueError:
-            pass
-
-    def set_sexo_paciente(self, val: str):
-        self.sexo_paciente = val
-
-    def set_peso_paciente(self, val: str):
-        try:
-            self.peso_paciente = float(val.replace(",", ".")) if val else 0.0
-        except ValueError:
-            pass
-
-    def set_atividade_fisica(self, val: str):
-        self.atividade_fisica = val
-
-    def set_objetivo_paciente(self, val: str):
-        self.objetivo_paciente = val
-
-    def set_contexto_clinico(self, val: str):
-        self.contexto_clinico = val
-
-    def set_modulo_analise(self, val: str):
-        self.modulo_analise = val
-
-    def set_laudo_texto(self, val: str):
-        self.laudo_texto = val
-
-    # --- Helpers Internos ---
     def _get_db_client(self) -> Client:
-        client = _criar_cliente_supabase(usar_service_role=bool(SUPABASE_SERVICE_KEY))
-        if not SUPABASE_SERVICE_KEY and self._access_token:
-            client.postgrest.auth(self._access_token)
+        if not SUPABASE_URL or not SUPABASE_KEY:
+            raise RuntimeError("Credenciais do Supabase ausentes no ambiente.")
+        if not self._access_token:
+            raise PermissionError("Sessão expirada ou não autenticada.")
+
+        client = create_client(SUPABASE_URL, SUPABASE_KEY)
+        client.postgrest.auth(self._access_token)
         return client
 
-    async def _registrar_log_acesso(self, acao: str, detalhes: str = ""):
-        if not self.usuario_id:
+    def _get_admin_client(self) -> Client:
+        if not self.is_admin:
+            raise PermissionError("Acesso restrito ao administrador do sistema.")
+        if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
+            raise RuntimeError("Chave administrativa do servidor não configurada.")
+
+        return create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+
+    async def _registrar_log_acesso(self, acao: str, detalhes: str = "") -> None:
+        if not self.usuario_id or not self._access_token:
             return
         try:
             db = self._get_db_client()
+            payload = {
+                "user_id": self.usuario_id,
+                "email": self.email_usuario,
+                "acao": acao,
+                "detalhes": detalhes[:200],
+            }
             await asyncio.to_thread(
-                lambda: db.table("logs_acesso")
-                .insert(
-                    {
-                        "user_id": self.usuario_id,
-                        "email": self.usuario_email,
-                        "acao": acao,
-                        "detalhes": detalhes,
-                    }
-                )
-                .execute()
+                lambda: db.table("logs_acesso").insert(payload).execute()
             )
         except Exception:
             pass
 
-    # --- Fluxo de Autenticação ---
-    async def realizar_login(self):
-        email = self.email_input.strip().lower()
-        senha = self.senha_input.strip()
-        if not email or not senha:
-            self.erro_auth = "Informe seu e-mail e senha."
+    # ==========================================================================
+    # SETTERS EXPLÍCITOS
+    # ==========================================================================
+    def set_email_login(self, email: str):
+        self.email_login = email
+
+    def set_senha_login(self, senha: str):
+        self.senha_login = senha
+
+    def set_nome_registro(self, nome: str):
+        self.nome_registro = nome
+
+    def set_modo_paciente(self, modo: str | list[str]):
+        self.modo_paciente = modo[0] if isinstance(modo, list) else modo
+
+    def set_novo_nome_paciente(self, nome: str):
+        self.novo_nome_paciente = nome
+
+    def set_idade_paciente(self, idade: str):
+        self.idade_paciente = idade
+
+    def set_sexo_paciente(self, sexo: str):
+        self.sexo_paciente = sexo
+
+    def set_peso_paciente(self, peso: str):
+        self.peso_paciente = peso
+
+    def set_objetivo_paciente(self, obj: str):
+        self.objetivo_paciente = obj
+
+    def set_atividade_fisica(self, ativ: str):
+        self.atividade_fisica = ativ
+
+    def set_contexto_clinico(self, contexto: str):
+        self.contexto_clinico = contexto
+
+    def set_modulo_analise(self, modulo: str):
+        self.modulo_analise = modulo
+
+    def fechar_modal_laudo_admin(self):
+        self.admin_laudo_selecionado = ""
+        self.admin_laudo_titulo = ""
+
+    def abrir_laudo_admin(self, titulo: str, conteudo: str):
+        self.admin_laudo_titulo = titulo
+        self.admin_laudo_selecionado = conteudo
+
+    # ==========================================================================
+    # AUTENTICAÇÃO E GESTÃO DE SESSÃO
+    # ==========================================================================
+    async def fazer_login(self):
+        if not self.email_login or not self.senha_login:
+            yield rx.toast.warning("Preencha seu e-mail profissional e senha.")
             return
 
-        self.carregando_auth = True
-        self.erro_auth = ""
+        self.em_processamento = True
         yield
 
         try:
-            auth_client = _criar_cliente_supabase(usar_service_role=False)
+            anon = self._get_anon_client()
             res = await asyncio.to_thread(
-                lambda: auth_client.auth.sign_in_with_password({"email": email, "password": senha})
-            )
-            if not res.user or not res.session:
-                self.erro_auth = "Credenciais inválidas."
-                return
-
-            self.usuario_id = res.user.id
-            self.usuario_email = res.user.email or email
-            self._access_token = res.session.access_token
-            meta = res.user.user_metadata or {}
-            self.usuario_nome = meta.get("nome_completo") or email.split("@")[0].title()
-
-            db = self._get_db_client()
-            perfil_res = await asyncio.to_thread(
-                lambda: db.table("perfis_usuarios").select("*").eq("id", self.usuario_id).execute()
-            )
-            if perfil_res.data:
-                perfil = perfil_res.data[0]
-                self.is_admin = bool(perfil.get("is_admin", False))
-                self.cota_mensal_limite = int(perfil.get("cota_mensal", 50))
-                if perfil.get("nome_completo"):
-                    self.usuario_nome = perfil["nome_completo"]
-            else:
-                await asyncio.to_thread(
-                    lambda: db.table("perfis_usuarios")
-                    .insert(
-                        {
-                            "id": self.usuario_id,
-                            "email": self.usuario_email,
-                            "nome_completo": self.usuario_nome,
-                            "is_admin": False,
-                            "cota_mensal": 50,
-                        }
-                    )
-                    .execute()
-                )
-
-            self.autenticado = True
-            self.senha_input = ""
-            await self._registrar_log_acesso("LOGIN", "Acesso ao sistema Nexus Clínico")
-            await self.carregar_pacientes()
-            await self._atualizar_cota_mensal()
-            if self.is_admin:
-                await self.carregar_dados_admin()
-            yield rx.toast.success(f"Bem-vindo(a), {self.usuario_nome}!")
-        except Exception as err:
-            self.erro_auth = f"Falha ao autenticar: {err}"
-        finally:
-            self.carregando_auth = False
-            yield
-
-    async def realizar_cadastro(self):
-        email = self.email_input.strip().lower()
-        senha = self.senha_input.strip()
-        nome = self.nome_profissional_input.strip()
-        if not email or not senha or not nome:
-            self.erro_auth = "Preencha nome, e-mail e senha para criar sua conta."
-            return
-
-        self.carregando_auth = True
-        self.erro_auth = ""
-        yield
-
-        try:
-            auth_client = _criar_cliente_supabase(usar_service_role=False)
-            res = await asyncio.to_thread(
-                lambda: auth_client.auth.sign_up(
+                lambda: anon.auth.sign_in_with_password(
                     {
-                        "email": email,
-                        "password": senha,
-                        "options": {"data": {"nome_completo": nome}},
+                        "email": self.email_login.strip(),
+                        "password": self.senha_login,
                     }
                 )
             )
-            if res.user:
-                db = self._get_db_client()
-                await asyncio.to_thread(
-                    lambda: db.table("perfis_usuarios")
-                    .upsert(
-                        {
-                            "id": res.user.id,
-                            "email": email,
-                            "nome_completo": nome,
-                            "is_admin": False,
-                            "cota_mensal": 50,
-                        }
-                    )
-                    .execute()
-                )
-                self.auth_modo = "login"
-                self.senha_input = ""
-                yield rx.toast.success("Conta criada! Faça login com suas credenciais.")
-        except Exception as err:
-            self.erro_auth = f"Não foi possível concluir o cadastro: {err}"
+
+            if not res or not res.user or not res.session:
+                yield rx.toast.error("Não foi possível iniciar a sessão. Verifique suas credenciais.")
+                return
+
+            self.usuario_id = str(res.user.id)
+            self.email_usuario = res.user.email or self.email_login.strip()
+            meta = res.user.user_metadata or {}
+            self.nome_profissional = str(meta.get("nome", self.email_usuario.split("@")[0]))
+            self._access_token = res.session.access_token
+            self._refresh_token = res.session.refresh_token or ""
+            self.esta_autenticado = True
+            self.senha_login = ""
+
+            await self._registrar_log_acesso("LOGIN", "Acesso realizado à plataforma clínica")
+            await self._carregar_pacientes_interno()
+            await self._atualizar_cota_mensal()
+            yield rx.toast.success("Sessão autenticada com sucesso.")
+
+        except Exception:
+            yield rx.toast.error("Falha na autenticação. Verifique e-mail e senha.")
         finally:
-            self.carregando_auth = False
+            self.em_processamento = False
             yield
 
-    def realizar_logout(self):
-        self.autenticado = False
+    async def registrar_profissional(self):
+        if not self.nome_registro.strip():
+            yield rx.toast.warning("Informe seu nome completo para o registro profissional.")
+            return
+        if not self.email_login or len(self.senha_login) < 6:
+            yield rx.toast.warning("Informe um e-mail válido e senha com no mínimo 6 caracteres.")
+            return
+
+        self.em_processamento = True
+        yield
+
+        try:
+            anon = self._get_anon_client()
+            await asyncio.to_thread(
+                lambda: anon.auth.sign_up(
+                    {
+                        "email": self.email_login.strip(),
+                        "password": self.senha_login,
+                        "options": {"data": {"nome": self.nome_registro.strip()}},
+                    }
+                )
+            )
+            self.senha_login = ""
+            yield rx.toast.success("Cadastro realizado! Faça login com suas credenciais.")
+        except Exception:
+            yield rx.toast.error("Não foi possível concluir o cadastro. Verifique se o e-mail já está em uso.")
+        finally:
+            self.em_processamento = False
+            yield
+
+    async def logout(self):
+        await self._registrar_log_acesso("LOGOUT", "Encerramento de sessão")
+        self.esta_autenticado = False
         self.usuario_id = ""
-        self.usuario_email = ""
-        self.usuario_nome = ""
-        self.is_admin = False
+        self.email_usuario = ""
+        self.nome_profissional = ""
         self._access_token = ""
-        self.pacientes = []
+        self._refresh_token = ""
         self.paciente_ativo = ""
-        self.laudo_texto = ""
+        self.lista_pacientes = []
         self.historico_consultas = []
+        self.dados_grafico_evolucao = []
+        self.tabela_comparativa_evolucao = []
+        self.laudo_texto = ""
         self._exames_individuais = []
         self._texto_exames_acumulado = ""
-        return rx.toast.info("Sessão encerrada com segurança.")
+        self.laudos_mes_atual = 0
+        self.admin_profissionais = []
+        self.admin_pacientes_todos = []
+        self.admin_logs = []
+        self.admin_laudos = []
+        self.admin_laudo_selecionado = ""
+        return [
+            rx.clear_selected_files("up_sangue"),
+            rx.clear_selected_files("up_bio"),
+            rx.redirect("/"),
+        ]
 
-    async def _atualizar_cota_mensal(self):
-        if not self.usuario_id:
+    # ==========================================================================
+    # CONSTRUÇÃO DE SÉRIES EVOLUTIVAS E CRUZAMENTO DE MELHORA
+    # ==========================================================================
+    def _recalcular_evolucao_paciente(self, registros_desc: list[dict[str, Any]]) -> None:
+        """Processa os prontuários do paciente para alimentar gráficos e tabela Delta."""
+        if not registros_desc:
+            self.dados_grafico_evolucao = []
+            self.tabela_comparativa_evolucao = []
+            return
+
+        registros_asc = list(reversed(registros_desc))
+        serie_grafico: list[dict[str, Any]] = []
+        historico_por_marcador: dict[str, list[tuple[str, float]]] = {}
+
+        for reg in registros_asc:
+            data_curta = str(reg.get("data_atendimento", ""))[:10]
+            biometria = reg.get("biometria") or {}
+            texto = str(reg.get("laudo_texto", ""))
+
+            marcadores = _extrair_marcadores_texto(texto, biometria)
+            if not marcadores:
+                continue
+
+            ponto: dict[str, Any] = {"data": data_curta}
+            for k, val in marcadores.items():
+                ponto[k] = val
+                historico_por_marcador.setdefault(k, []).append((data_curta, val))
+            serie_grafico.append(ponto)
+
+        self.dados_grafico_evolucao = serie_grafico
+
+        comparativo: list[dict[str, str]] = []
+        for chave, pontos in historico_por_marcador.items():
+            if len(pontos) < 1:
+                continue
+            data_ini, val_ini = pontos[0]
+            data_fim, val_fim = pontos[-1]
+
+            if len(pontos) == 1:
+                delta_str = "Aguardando 2ª coleta"
+                pct_str = "Linha de base"
+            else:
+                delta = round(val_fim - val_ini, 2)
+                pct = round(((val_fim - val_ini) / val_ini) * 100, 1) if val_ini != 0 else 0.0
+                sinal = "+" if delta > 0 else ""
+                delta_str = f"{sinal}{delta}"
+                pct_str = f"{sinal}{pct}%"
+
+            unidade = _PADROES_BIOMARCADORES[chave][1] if chave in _PADROES_BIOMARCADORES else "kg"
+            comparativo.append(
+                {
+                    "marcador": _ROTULOS_BIOMARCADORES.get(chave, chave),
+                    "unidade": unidade,
+                    "inicial": f"{val_ini} ({data_ini})",
+                    "atual": f"{val_fim} ({data_fim})",
+                    "delta": delta_str,
+                    "variacao_pct": pct_str,
+                }
+            )
+
+        self.tabela_comparativa_evolucao = comparativo
+
+    # ==========================================================================
+    # COTA MENSAL E CARREGAMENTO DE PACIENTES (RLS ATIVO)
+    # ==========================================================================
+    async def _atualizar_cota_mensal(self) -> None:
+        if not self.usuario_id or not self._access_token:
             return
         try:
             db = self._get_db_client()
-            inicio_mes = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0).isoformat()
+            inicio_mes = datetime.now(timezone.utc).replace(
+                day=1, hour=0, minute=0, second=0, microsecond=0
+            ).isoformat()
+
             res = await asyncio.to_thread(
                 lambda: db.table("prontuarios")
                 .select("id", count="exact")
                 .eq("profissional_id", self.usuario_id)
+                .neq("modulo", "Atualização de Perfil")
                 .gte("data_atendimento", inicio_mes)
                 .execute()
             )
-            self.laudos_mes_atual = res.count or len(res.data or [])
+            self.laudos_mes_atual = res.count if res.count is not None else len(res.data or [])
         except Exception:
             pass
 
-    # --- Gestão de Pacientes ---
-    async def carregar_pacientes(self):
-        if not self.usuario_id:
+    async def _carregar_pacientes_interno(self) -> None:
+        if not self.usuario_id or not self._access_token:
             return
         try:
             db = self._get_db_client()
             res = await asyncio.to_thread(
                 lambda: db.table("pacientes")
-                .select("nome")
+                .select("id, nome")
                 .eq("user_id", self.usuario_id)
                 .order("nome")
                 .execute()
             )
-            nomes = [row["nome"] for row in (res.data or []) if row.get("nome")]
-            self.pacientes = nomes
-            if nomes and self.paciente_ativo not in nomes:
-                await self._selecionar_paciente_interno(nomes[0])
-        except Exception as err:
-            yield rx.toast.error(f"Erro ao carregar pacientes: {err}")
-
-    async def cadastrar_paciente(self):
-        nome = self.novo_paciente_nome.strip().title()
-        if not nome:
-            yield rx.toast.warning("Digite o nome completo do paciente.")
-            return
-        if nome in self.pacientes:
-            await self._selecionar_paciente_interno(nome)
-            self.novo_paciente_nome = ""
-            yield rx.toast.info(f"Paciente {nome} selecionado.")
-            return
-
-        try:
-            db = self._get_db_client()
-            await asyncio.to_thread(
-                lambda: db.table("pacientes")
-                .insert({"user_id": self.usuario_id, "nome": nome})
-                .execute()
-            )
-            self.novo_paciente_nome = ""
-            await self.carregar_pacientes()
-            await self._selecionar_paciente_interno(nome)
-            yield rx.toast.success(f"Paciente {nome} cadastrado com sucesso!")
-        except Exception as err:
-            yield rx.toast.error(f"Erro ao cadastrar paciente: {err}")
-
-    async def selecionar_paciente(self, nome: str):
-        await self._selecionar_paciente_interno(nome)
-
-    async def _selecionar_paciente_interno(self, nome: str):
-        self.paciente_ativo = nome
-        self.laudo_texto = ""
-        self.arquivos_sangue = []
-        self.arquivos_bio = []
-        self.arquivos_processados = []
-        self._texto_exames_acumulado = ""
-        self._exames_individuais = []
-
-        if not nome or not self.usuario_id:
-            return
-
-        try:
-            db = self._get_db_client()
-            pac_res = await asyncio.to_thread(
-                lambda: db.table("pacientes")
-                .select("id")
-                .eq("nome", nome)
-                .eq("user_id", self.usuario_id)
-                .limit(1)
-                .execute()
-            )
-            if not pac_res.data:
-                return
-
-            paciente_id = pac_res.data[0]["id"]
-            pront_res = await asyncio.to_thread(
-                lambda: db.table("prontuarios")
-                .select("*")
-                .eq("paciente_id", paciente_id)
-                .order("data_atendimento", desc=True)
-                .execute()
-            )
-            registros = pront_res.data or []
-            self._processar_historico_paciente(registros)
+            self.lista_pacientes = [str(p["nome"]) for p in (res.data or [])]
+            if not self.paciente_ativo and self.lista_pacientes:
+                await self._selecionar_paciente_interno(self.lista_pacientes[0])
         except Exception:
             pass
 
-    def _processar_historico_paciente(self, registros: list[dict[str, Any]]):
-        historico_formatado: list[dict[str, Any]] = []
-        serie_glicemica: list[dict[str, Any]] = []
-        serie_lipidica: list[dict[str, Any]] = []
-        serie_inflamatoria: list[dict[str, Any]] = []
-        serie_corporal: list[dict[str, Any]] = []
-        pontos_marcadores: list[tuple[str, dict[str, float | None]]] = []
+    async def _selecionar_paciente_interno(self, nome: str) -> None:
+        self.paciente_ativo = nome
+        self.modo_paciente = "Selecionar Existente"
+        self.laudo_texto = ""
+        self._texto_exames_acumulado = ""
+        self._exames_individuais = []
+        self.arquivos_processados = []
+        self.arquivos_sangue = []
+        self.arquivos_bio = []
+        self.historico_consultas = []
+        self.dados_grafico_evolucao = []
+        self.tabela_comparativa_evolucao = []
 
-        if registros:
-            bio_recente = registros[0].get("biometria") or {}
-            if isinstance(bio_recente, dict):
-                self.idade_paciente = int(bio_recente.get("idade", self.idade_paciente) or self.idade_paciente)
-                self.sexo_paciente = str(bio_recente.get("sexo", self.sexo_paciente) or self.sexo_paciente)
-                self.peso_paciente = float(bio_recente.get("peso", self.peso_paciente) or self.peso_paciente)
+        if not nome or not self._access_token:
+            return
+
+        db = self._get_db_client()
+        pac_res = await asyncio.to_thread(
+            lambda: db.table("pacientes")
+            .select("id")
+            .eq("nome", nome)
+            .eq("user_id", self.usuario_id)
+            .limit(1)
+            .execute()
+        )
+        if not pac_res.data:
+            return
+
+        paciente_id = pac_res.data[0]["id"]
+        pront_res = await asyncio.to_thread(
+            lambda: db.table("prontuarios")
+            .select("data_atendimento, modulo, laudo_texto, biometria")
+            .eq("paciente_id", paciente_id)
+            .order("data_atendimento", desc=True)
+            .execute()
+        )
+
+        if pront_res.data:
+            self._recalcular_evolucao_paciente(pront_res.data)
+            self.historico_consultas = [
+                {
+                    "data": str(p.get("data_atendimento", ""))[:10],
+                    "modulo": str(p.get("modulo", "Análise Clínica")),
+                    "laudo": str(p.get("laudo_texto", "")),
+                }
+                for p in pront_res.data
+            ]
+
+            ultimo_pront = pront_res.data[0]
+            biometria = ultimo_pront.get("biometria") or {}
+            if isinstance(biometria, dict) and biometria:
+                self.idade_paciente = str(biometria.get("idade", "45"))
+                self.sexo_paciente = str(biometria.get("sexo", "Masculino"))
+                self.peso_paciente = str(biometria.get("peso", "85.0"))
                 self.objetivo_paciente = str(
-                    bio_recente.get("objetivo", self.objetivo_paciente) or self.objetivo_paciente
+                    biometria.get("objetivo", "Emagrecimento (Foco Clínico / Síndrome Metabólica)")
                 )
                 self.atividade_fisica = str(
-                    bio_recente.get("atividade", self.atividade_fisica) or self.atividade_fisica
+                    biometria.get("atividade", "Moderado (Musculação 3-4x)")
                 )
-            for reg in registros:
-                if reg.get("modulo") != "Atualização de Perfil" and reg.get("laudo_texto"):
-                    self.laudo_texto = reg["laudo_texto"]
-                    break
-
-        for reg in reversed(registros):
-            data_iso = str(reg.get("data_atendimento", ""))[:10]
-            data_br = f"{data_iso[8:10]}/{data_iso[5:7]}/{data_iso[:4]}" if len(data_iso) == 10 else data_iso
-            laudo = str(reg.get("laudo_texto", ""))
-            bio = reg.get("biometria") or {}
-
-            marcadores = _extrair_marcadores_texto(laudo)
-            if isinstance(bio, dict) and bio.get("peso"):
-                try:
-                    marcadores["peso"] = float(bio["peso"])
-                except (ValueError, TypeError):
-                    pass
-
-            pontos_marcadores.append((data_br, marcadores))
-
-            if marcadores["glicose"] is not None or marcadores["hba1c"] is not None:
-                serie_glicemica.append(
-                    {
-                        "data": data_br,
-                        "Glicose": marcadores["glicose"],
-                        "HbA1c": marcadores["hba1c"],
-                    }
-                )
-            if any(marcadores[k] is not None for k in ("ldl", "hdl", "triglicerideos")):
-                serie_lipidica.append(
-                    {
-                        "data": data_br,
-                        "LDL": marcadores["ldl"],
-                        "HDL": marcadores["hdl"],
-                        "Triglicerídeos": marcadores["triglicerideos"],
-                    }
-                )
-            if any(marcadores[k] is not None for k in ("pcr", "vitamina_d", "ferritina")):
-                serie_inflamatoria.append(
-                    {
-                        "data": data_br,
-                        "PCR": marcadores["pcr"],
-                        "Vitamina_D": marcadores["vitamina_d"],
-                        "Ferritina": marcadores["ferritina"],
-                    }
-                )
-            if any(marcadores[k] is not None for k in ("peso", "gordura", "massa_muscular")):
-                serie_corporal.append(
-                    {
-                        "data": data_br,
-                        "Peso": marcadores["peso"],
-                        "Gordura": marcadores["gordura"],
-                        "Massa_Muscular": marcadores["massa_muscular"],
-                    }
-                )
-
-        for reg in registros:
-            data_iso = str(reg.get("data_atendimento", ""))[:10]
-            data_br = f"{data_iso[8:10]}/{data_iso[5:7]}/{data_iso[:4]}" if len(data_iso) == 10 else data_iso
-            historico_formatado.append(
-                {
-                    "id": str(reg.get("id", "")),
-                    "data": data_br,
-                    "modulo": str(reg.get("modulo", "Análise Clínica")),
-                    "resumo": str(reg.get("laudo_texto", ""))[:140].replace("\n", " ") + "...",
-                    "laudo": str(reg.get("laudo_texto", "")),
-                }
-            )
-
-        self.historico_consultas = historico_formatado
-        self.dados_evolucao_glicemica = serie_glicemica
-        self.dados_evolucao_lipidica = serie_lipidica
-        self.dados_evolucao_inflamatoria = serie_inflamatoria
-        self.dados_evolucao_corporal = serie_corporal
-
-        if len(pontos_marcadores) >= 2:
-            data_ant, m_ant = pontos_marcadores[-2]
-            data_atu, m_atu = pontos_marcadores[-1]
-            mapa_labels = [
-                ("Glicose Jejum (mg/dL)", "glicose"),
-                ("HbA1c (%)", "hba1c"),
-                ("LDL-c (mg/dL)", "ldl"),
-                ("HDL-c (mg/dL)", "hdl"),
-                ("Triglicerídeos (mg/dL)", "triglicerideos"),
-                ("PCR Ultrassensível (mg/L)", "pcr"),
-                ("Vitamina D (ng/mL)", "vitamina_d"),
-                ("Ferritina (ng/mL)", "ferritina"),
-                ("Peso Corporal (kg)", "peso"),
-                ("Gordura Corporal (%)", "gordura"),
-                ("Massa Muscular (kg)", "massa_muscular"),
-            ]
-            tabela: list[dict[str, str]] = []
-            for label, chave in mapa_labels:
-                v_ant = m_ant.get(chave)
-                v_atu = m_atu.get(chave)
-                if v_ant is not None or v_atu is not None:
-                    tabela.append(
-                        {
-                            "analito": label,
-                            "anterior": f"{v_ant} ({data_ant})" if v_ant is not None else "—",
-                            "atual": f"{v_atu} ({data_atu})" if v_atu is not None else "—",
-                            "variacao": _calcular_delta(v_atu, v_ant),
-                        }
-                    )
-            self.comparativo_analitos = tabela
         else:
-            self.comparativo_analitos = []
+            self.idade_paciente = "45"
+            self.sexo_paciente = "Masculino"
+            self.peso_paciente = "85.0"
 
-    def carregar_laudo_historico(self, laudo: str):
-        self.laudo_texto = laudo
-        self.aba_ativa = "analise"
-        return rx.toast.info("Laudo histórico carregado no editor.")
+    async def set_paciente_ativo(self, nome: str):
+        try:
+            await self._selecionar_paciente_interno(nome)
+            await self._registrar_log_acesso("VISUALIZAR_PRONTUARIO", "Abertura de prontuário clínico")
+            return [
+                rx.clear_selected_files("up_sangue"),
+                rx.clear_selected_files("up_bio"),
+            ]
+        except Exception:
+            return rx.toast.error("Não foi possível carregar os dados clínicos do paciente.")
 
-    async def salvar_perfil_paciente(self):
+    async def confirmar_novo_paciente(self):
+        nome_limpo = self.novo_nome_paciente.strip()
+        if not nome_limpo:
+            return rx.toast.warning("Digite o nome completo do paciente.")
+
+        try:
+            db = self._get_db_client()
+            res = await asyncio.to_thread(
+                lambda: db.table("pacientes")
+                .insert({"user_id": self.usuario_id, "nome": nome_limpo})
+                .execute()
+            )
+            if not res.data:
+                return rx.toast.error("Permissão negada pela política RLS ao cadastrar paciente.")
+
+            await self._registrar_log_acesso("CRIAR_PACIENTE", "Novo cadastro de paciente criado")
+            self.novo_nome_paciente = ""
+            if nome_limpo not in self.lista_pacientes:
+                self.lista_pacientes = sorted([*self.lista_pacientes, nome_limpo])
+
+            await self._selecionar_paciente_interno(nome_limpo)
+            return rx.toast.success("Paciente cadastrado com sucesso.")
+        except Exception:
+            return rx.toast.error("Erro ao salvar paciente. Verifique se já existe um cadastro com este nome.")
+
+    async def excluir_paciente(self):
         if not self.paciente_ativo:
-            yield rx.toast.warning("Selecione um paciente primeiro.")
             return
         try:
             db = self._get_db_client()
@@ -633,15 +654,50 @@ class ClinicoState(rx.State):
                 .limit(1)
                 .execute()
             )
+            if pac_res.data:
+                pac_id = pac_res.data[0]["id"]
+                await asyncio.to_thread(
+                    lambda: db.table("prontuarios").delete().eq("paciente_id", pac_id).execute()
+                )
+                await asyncio.to_thread(
+                    lambda: db.table("pacientes").delete().eq("id", pac_id).execute()
+                )
+
+            await self._registrar_log_acesso("EXCLUIR_PACIENTE", "Exclusão definitiva de prontuário (LGPD)")
+            self.paciente_ativo = ""
+            self.historico_consultas = []
+            self.dados_grafico_evolucao = []
+            self.tabela_comparativa_evolucao = []
+            self.laudo_texto = ""
+            await self._carregar_pacientes_interno()
+            await self._atualizar_cota_mensal()
+            return rx.toast.success("Paciente e histórico clínico removidos permanentemente.")
+        except Exception:
+            return rx.toast.error("Não foi possível excluir o paciente.")
+
+    async def salvar_perfil_biometrico(self):
+        if not self.paciente_ativo:
+            return rx.toast.warning("Selecione um paciente primeiro.")
+        try:
+            db = self._get_db_client()
+            pac_res = await asyncio.to_thread(
+                lambda: db.table("pacientes")
+                .select("id")
+                .eq("nome", self.paciente_ativo)
+                .eq("user_id", self.usuario_id)
+                .limit(1)
+                .execute()
+            )
             if not pac_res.data:
-                return
-            paciente_id = pac_res.data[0]["id"]
+                return rx.toast.error("Paciente não encontrado no banco de dados.")
+
+            pac_id = pac_res.data[0]["id"]
             payload = {
-                "paciente_id": paciente_id,
+                "paciente_id": pac_id,
                 "profissional_id": self.usuario_id,
                 "data_atendimento": datetime.now(timezone.utc).isoformat(),
                 "modulo": "Atualização de Perfil",
-                "laudo_texto": f"Registro de perfil biométrico: Peso {self.peso_paciente} kg | Objetivo: {self.objetivo_paciente}",
+                "laudo_texto": "Perfil biométrico atualizado.",
                 "biometria": {
                     "idade": self.idade_paciente,
                     "sexo": self.sexo_paciente,
@@ -653,12 +709,15 @@ class ClinicoState(rx.State):
             await asyncio.to_thread(
                 lambda: db.table("prontuarios").insert(payload).execute()
             )
+            await self._registrar_log_acesso("ATUALIZAR_BIOMETRIA", "Atualização de parâmetros biométricos")
             await self._selecionar_paciente_interno(self.paciente_ativo)
-            yield rx.toast.success("Dados biométricos salvos no prontuário!")
-        except Exception as err:
-            yield rx.toast.error(f"Erro ao salvar perfil: {err}")
+            return rx.toast.success("Perfil biométrico salvo e registrado na curva evolutiva.")
+        except Exception:
+            return rx.toast.error("Erro ao salvar perfil biométrico.")
 
-    # --- Uploads de PDFs ---
+    # ==========================================================================
+    # UPLOAD E EXTRAÇÃO ASSÍNCRONA DE PDFS COM DATA DE COLETA
+    # ==========================================================================
     def limpar_uploads(self):
         self.arquivos_processados = []
         self._texto_exames_acumulado = ""
@@ -711,7 +770,7 @@ class ClinicoState(rx.State):
                     data_coleta_iso = _extrair_data_coleta_pdf(texto_extraido)
                     data_br = f"{data_coleta_iso[8:10]}/{data_coleta_iso[5:7]}/{data_coleta_iso[:4]}"
                     self._texto_exames_acumulado += (
-                        f"\n=== BIOIMPEDÂNCIA: {file.filename} | DATA: {data_br} ===\n"
+                        f"\n=== BIOIMPEDÂNCIA/COMPOSIÇÃO: {file.filename} | DATA: {data_br} ===\n"
                         f"{texto_extraido}\n"
                     )
                 self.arquivos_processados.append(file.filename)
@@ -720,7 +779,9 @@ class ClinicoState(rx.State):
         if novos:
             return rx.toast.success(f"{novos} exame(s) de bioimpedância processado(s).")
 
-    # --- Processamento IA e Persistência ---
+    # ==========================================================================
+    # PROCESSAMENTO CLÍNICO COM IA (ASYNC) E GERAÇÃO DE PDF
+    # ==========================================================================
     async def processar_laudo(self):
         if not self.paciente_ativo:
             yield rx.toast.warning("Selecione ou cadastre um paciente primeiro.")
@@ -762,7 +823,7 @@ class ClinicoState(rx.State):
                 for ex_ant in exames_ordenados[:-1]:
                     data_ant_iso = ex_ant["data_iso"]
                     ja_existe = any(
-                        h.get("data", "") == f"{data_ant_iso[8:10]}/{data_ant_iso[5:7]}/{data_ant_iso[:4]}"
+                        h.get("data", "") == data_ant_iso[:10]
                         for h in self.historico_consultas
                     )
                     if not ja_existe:
@@ -804,10 +865,12 @@ class ClinicoState(rx.State):
                 "data_anterior": data_anterior,
             }
 
+            literatura_base = obter_literatura_com_cache()
             resultado_ia = await analisador.processar_exames_clinicos(
                 self._texto_exames_acumulado,
                 paciente_dados,
                 self.modulo_analise,
+                literatura_base,
             )
 
             if resultado_ia.startswith("Erro"):
@@ -861,33 +924,258 @@ class ClinicoState(rx.State):
             self.em_processamento = False
             yield
 
-    def baixar_pdf_laudo(self):
-        if not self.laudo_texto.strip():
-            return rx.toast.warning("Nenhum dossiê disponível para exportação.")
-        try:
-            pdf_bytes = pdf_gerador.gerar_pdf_simples(
-                self.laudo_texto,
-                self.paciente_ativo or "Paciente",
-            )
-            nome_arquivo = f"Dossie_{(self.paciente_ativo or 'Paciente').replace(' ', '_')}.pdf"
-            return rx.download(data=pdf_bytes, filename=nome_arquivo)
-        except Exception as err:
-            return rx.toast.error(f"Erro ao gerar PDF: {err}")
+    async def baixar_pdf(self):
+        if not self.laudo_texto:
+            return rx.toast.warning("Nenhum dossiê disponível para download.")
+        await self._registrar_log_acesso("EXPORTAR_PDF", "Download de dossiê clínico atual")
+        pdf_bytes = await asyncio.to_thread(
+            gerar_pdf_simples, self.laudo_texto, self.paciente_ativo
+        )
+        nome_arq = f"Dossie_{self.paciente_ativo.replace(' ', '_')}.pdf"
+        return rx.download(data=pdf_bytes, filename=nome_arq)
 
-    # --- Administração ---
-    async def carregar_dados_admin(self):
+    async def baixar_laudo_historico(self, laudo_texto: str, data_str: str):
+        if not laudo_texto:
+            return rx.toast.warning("Laudo histórico vazio.")
+        await self._registrar_log_acesso("EXPORTAR_PDF_HISTORICO", f"Download de dossiê ({data_str})")
+        pdf_bytes = await asyncio.to_thread(
+            gerar_pdf_simples, laudo_texto, self.paciente_ativo
+        )
+        nome_arq = f"Dossie_{self.paciente_ativo.replace(' ', '_')}_{data_str}.pdf"
+        return rx.download(data=pdf_bytes, filename=nome_arq)
+
+    # ==========================================================================
+    # ROTA /ADMIN — GOVERNANÇA, PESQUISA CIENTÍFICA (TCC/ARTIGOS) E EXPORTAÇÃO CSV
+    # ==========================================================================
+    async def baixar_pdf_admin(self, laudo_texto: str, nome_paciente: str, data_str: str):
+        if not self.is_admin or not laudo_texto:
+            return rx.toast.warning("Laudo indisponível para exportação.")
+        pdf_bytes = await asyncio.to_thread(
+            gerar_pdf_simples, laudo_texto, nome_paciente
+        )
+        data_limpa = data_str[:10].replace(":", "-")
+        nome_arq = f"Dossie_{nome_paciente.replace(' ', '_')}_{data_limpa}.pdf"
+        return rx.download(data=pdf_bytes, filename=nome_arq)
+
+    async def exportar_csv_pesquisa(self):
         if not self.is_admin:
-            return
-        try:
-            db = self._get_db_client()
-            users_res = await asyncio.to_thread(
-                lambda: db.table("perfis_usuarios").select("*").order("created_at", desc=True).execute()
-            )
-            self.lista_usuarios_admin = users_res.data or []
+            return rx.toast.error("Acesso restrito ao pesquisador administrador.")
 
-            logs_res = await asyncio.to_thread(
-                lambda: db.table("logs_acesso").select("*").order("created_at", desc=True).limit(50).execute()
+        try:
+            admin_db = self._get_admin_client()
+            pacs_res = await asyncio.to_thread(
+                lambda: admin_db.table("pacientes").select("id, user_id, nome").execute()
             )
-            self.logs_auditoria = logs_res.data or []
-        except Exception:
-            pass
+            pronts_res = await asyncio.to_thread(
+                lambda: admin_db.table("prontuarios")
+                .select("id, profissional_id, paciente_id, data_atendimento, modulo, biometria, laudo_texto")
+                .order("data_atendimento", desc=False)
+                .execute()
+            )
+
+            pacs_map = {str(p["id"]): str(p.get("nome", "N/A")) for p in (pacs_res.data or [])}
+
+            output = io.StringIO()
+            writer = csv.writer(output, delimiter=";")
+            colunas_biomarcadores = list(_ROTULOS_BIOMARCADORES.keys())
+            header = [
+                "paciente_id",
+                "paciente_nome",
+                "profissional_id",
+                "data_atendimento",
+                "modulo",
+                "idade",
+                "sexo",
+                "objetivo",
+                "atividade_fisica",
+                *colunas_biomarcadores,
+            ]
+            writer.writerow(header)
+
+            for pr in pronts_res.data or []:
+                pac_id = str(pr.get("paciente_id", ""))
+                bio = pr.get("biometria") or {}
+                if not isinstance(bio, dict):
+                    bio = {}
+                texto = str(pr.get("laudo_texto", ""))
+                marcadores = _extrair_marcadores_texto(texto, bio)
+
+                linha = [
+                    pac_id,
+                    pacs_map.get(pac_id, "Paciente Removido"),
+                    str(pr.get("profissional_id", "")),
+                    str(pr.get("data_atendimento", ""))[:19],
+                    str(pr.get("modulo", "")),
+                    str(bio.get("idade", "")),
+                    str(bio.get("sexo", "")),
+                    str(bio.get("objetivo", "")),
+                    str(bio.get("atividade", "")),
+                ]
+                for k in colunas_biomarcadores:
+                    val = marcadores.get(k, "")
+                    linha.append(str(val).replace(".", ",") if val != "" else "")
+                writer.writerow(linha)
+
+            csv_bytes = output.getvalue().encode("utf-8-sig")
+            await self._registrar_log_acesso("EXPORTAR_CSV_TCC", "Exportação de dataset científico")
+            data_hoje = datetime.now().strftime("%Y-%m-%d")
+            return rx.download(data=csv_bytes, filename=f"NexusClinico_Dataset_Pesquisa_{data_hoje}.csv")
+        except Exception as err:
+            return rx.toast.error(f"Erro ao gerar CSV: {type(err).__name__} - {str(err)[:120]}")
+
+    async def carregar_dados_admin(self):
+        if not self.esta_autenticado or not self.is_admin:
+            yield rx.toast.error("Acesso não autorizado ao painel administrativo.")
+            yield rx.redirect("/")
+            return
+
+        self.admin_carregando = True
+        yield
+
+        try:
+            admin_db = self._get_admin_client()
+            erros_parciais: list[str] = []
+
+            lista_users = []
+            try:
+                users_resp = await asyncio.to_thread(lambda: admin_db.auth.admin.list_users())
+                lista_users = (
+                    users_resp
+                    if isinstance(users_resp, list)
+                    else getattr(users_resp, "users", []) or []
+                )
+            except Exception as e_users:
+                erros_parciais.append(f"Auth: {e_users}")
+
+            pacs_data = []
+            try:
+                pacs_res = await asyncio.to_thread(
+                    lambda: admin_db.table("pacientes").select("id, user_id, nome").order("nome").execute()
+                )
+                pacs_data = pacs_res.data or []
+            except Exception as e_pacs:
+                erros_parciais.append(f"Pacientes: {e_pacs}")
+
+            pronts_data = []
+            try:
+                pronts_res = await asyncio.to_thread(
+                    lambda: admin_db.table("prontuarios")
+                    .select("id, profissional_id, paciente_id, data_atendimento, modulo, laudo_texto")
+                    .order("data_atendimento", desc=True)
+                    .limit(500)
+                    .execute()
+                )
+                pronts_data = pronts_res.data or []
+            except Exception as e_pronts:
+                erros_parciais.append(f"Prontuarios: {e_pronts}")
+
+            logs_data = []
+            try:
+                logs_res = await asyncio.to_thread(
+                    lambda: admin_db.table("logs_acesso")
+                    .select("id, email, acao, detalhes, criado_em")
+                    .order("criado_em", desc=True)
+                    .limit(150)
+                    .execute()
+                )
+                logs_data = logs_res.data or []
+            except Exception as e_logs:
+                erros_parciais.append(f"Logs: {e_logs}")
+
+            mapa_pacientes = {str(p["id"]): str(p.get("nome", "N/A")) for p in pacs_data}
+            mapa_emails: dict[str, str] = {}
+
+            profissionais_formatados: list[dict[str, str]] = []
+            for u in lista_users:
+                uid = str(getattr(u, "id", ""))
+                u_email = str(getattr(u, "email", ""))
+                u_meta = getattr(u, "user_metadata", {}) or {}
+                u_nome = str(u_meta.get("nome", u_email.split("@")[0]))
+                u_criado = str(getattr(u, "created_at", ""))[:10]
+                u_ultimo = str(getattr(u, "last_sign_in_at", "Nunca"))[:16].replace("T", " ")
+
+                mapa_emails[uid] = u_email
+                qtd_pacs = sum(1 for p in pacs_data if str(p.get("user_id")) == uid)
+                qtd_laudos = sum(
+                    1
+                    for pr in pronts_data
+                    if str(pr.get("profissional_id")) == uid
+                    and pr.get("modulo") != "Atualização de Perfil"
+                )
+
+                profissionais_formatados.append(
+                    {
+                        "id": uid,
+                        "nome": u_nome,
+                        "email": u_email,
+                        "criado_em": u_criado,
+                        "ultimo_acesso": u_ultimo,
+                        "total_pacientes": str(qtd_pacs),
+                        "total_laudos": str(qtd_laudos),
+                    }
+                )
+
+            pacientes_todos_formatados: list[dict[str, str]] = []
+            for p in pacs_data:
+                pid = str(p.get("id", ""))
+                uid = str(p.get("user_id", ""))
+                qtd_consultas = sum(
+                    1
+                    for pr in pronts_data
+                    if str(pr.get("paciente_id")) == pid
+                    and pr.get("modulo") != "Atualização de Perfil"
+                )
+                pacientes_todos_formatados.append(
+                    {
+                        "id": pid,
+                        "nome": str(p.get("nome", "Sem Nome")),
+                        "profissional": mapa_emails.get(uid, uid[:8] if uid else "Sem vínculo"),
+                        "total_laudos": str(qtd_consultas),
+                    }
+                )
+
+            laudos_formatados: list[dict[str, str]] = []
+            for pr in pronts_data:
+                if pr.get("modulo") == "Atualização de Perfil":
+                    continue
+                prof_id = str(pr.get("profissional_id", ""))
+                pac_id = str(pr.get("paciente_id", ""))
+                laudos_formatados.append(
+                    {
+                        "id": str(pr.get("id", "")),
+                        "data": str(pr.get("data_atendimento", ""))[:16].replace("T", " "),
+                        "profissional": mapa_emails.get(prof_id, prof_id[:8] if prof_id else "N/A"),
+                        "paciente": mapa_pacientes.get(pac_id, "Paciente Removido"),
+                        "modulo": str(pr.get("modulo", "Análise Clínica")),
+                        "laudo": str(pr.get("laudo_texto", "")),
+                    }
+                )
+
+            logs_formatados: list[dict[str, str]] = [
+                {
+                    "data": str(lg.get("criado_em", ""))[:19].replace("T", " "),
+                    "email": str(lg.get("email", "")),
+                    "acao": str(lg.get("acao", "")),
+                    "detalhes": str(lg.get("detalhes", "")),
+                }
+                for lg in logs_data
+            ]
+
+            self.admin_profissionais = profissionais_formatados
+            self.admin_pacientes_todos = pacientes_todos_formatados
+            self.admin_laudos = laudos_formatados
+            self.admin_logs = logs_formatados
+            self.admin_total_profissionais = len(profissionais_formatados)
+            self.admin_total_pacientes = len(pacs_data)
+            self.admin_total_laudos = len(laudos_formatados)
+
+            if erros_parciais:
+                yield rx.toast.warning("Aviso parcial: " + " | ".join(erros_parciais)[:180])
+            else:
+                await self._registrar_log_acesso("ACESSO_ADMIN", "Consulta ao painel administrativo")
+
+        except Exception as err:
+            yield rx.toast.error(f"Erro crítico no admin: {type(err).__name__} - {str(err)[:140]}")
+        finally:
+            self.admin_carregando = False
+            yield
